@@ -9,6 +9,53 @@ _FRAME_PER_TOKEN = (1, 4, 4, 4, 4)
 _VIDEO_FPS = 24
 _AUDIO_HZ = 40.0
 
+def _GetVideoLatentSizeAndCount(samples):
+    if samples.ndim == 5:
+        batch_size, channels, frames, height, width = samples.shape
+    else:
+        batch_size, channels, height, width = samples.shape
+        frames = 1
+
+    return batch_size, channels, frames, height, width
+
+def _GetAudioLatentSizeAndCount(samples):
+    if samples.ndim == 4:
+        batch_size, latent_channels, audio_channels, length = samples.shape
+    else:
+        batch_size, latent_channels, length = samples.shape
+        audio_channels = 1
+
+    return batch_size, latent_channels, audio_channels, length
+
+def _AVLatentInfo(av_latent):    
+    latents = av_latent["samples"].unbind()
+    video_samples = latents[0]
+    audio_samples = latents[1]
+    video_batch_size, video_channels, video_frames, video_height, video_width = _GetVideoLatentSizeAndCount(video_samples)
+    audio_batch_size, audio_latent_channels, audio_channels, audio_length = _GetAudioLatentSizeAndCount(audio_samples)
+    
+    masks = av_latent.get("noise_mask", None)
+    if masks is None:
+        video_noise_mask = torch.ones_like(video_samples[:, :1, :, :1, :1], dtype=torch.float32)
+        video_noise_mask = video_noise_mask.expand_as(video_samples)
+        audio_noise_mask = torch.ones_like(audio_samples[:, :1, :1, :], dtype=torch.float32)
+        audio_noise_mask = audio_noise_mask.expand_as(audio_samples)
+        masks = comfy.nested_tensor.NestedTensor((video_noise_mask, audio_noise_mask))
+
+    masks = masks.unbind()
+    video_noise_mask = masks[0]
+    audio_noise_mask = masks[1]
+    return av_latent, video_batch_size, video_channels, video_frames, video_width, video_height, audio_batch_size, audio_latent_channels, audio_channels, audio_length, video_noise_mask, audio_noise_mask
+
+def _AVLatent_Fit_Audio_by_Length(audio_samples, length, dim):
+    if audio_samples.shape[dim] > length:
+        audio_samples = audio_samples.narrow(dim, 0, length)
+    else:
+        pad = torch.zeros_like(audio_samples.narrow(dim, 0, 1)).repeat(
+            [length - audio_samples.shape[dim] if i == dim else 1 for i in range(audio_samples.ndim)])
+        audio_samples = torch.cat([audio_samples, pad], dim=dim)
+    return audio_samples
+
 def _AVLatent_Fit_Audio(reference, audio, noise_mask):
     """Trim or zero-pad the audio stream to the length of the one it replaces.
 
@@ -188,10 +235,17 @@ def _AVLatentSlice(av_latent, index, overlay):
     
     return av_head_out, av_tail_out, index, overlay, video_latent_head, video_latent_tail, audio_latent_head, audio_latent_tail
 
-def _AVLatentConcat(av_latent_prev, av_latent_next, overlay, overlay_ratio):
-    overlay = max(math.ceil((overlay - 2) / 5), 0) * 5 + 2
-    _, _, _, _, video_latent_prev_head, video_latent_prev_tail, audio_latent_prev_head, audio_latent_prev_tail = _AVLatentSlice(av_latent_prev, -overlay, 0)
-    _, _, _, _, video_latent_next_head, video_latent_next_tail, audio_latent_next_head, audio_latent_next_tail = _AVLatentSlice(av_latent_next, overlay, 0)
+def _AVLatentConcat(av_latent_prev, av_latent_next, img_overlay, img_geiru_drop, overlay_ratio = 1.0):
+    img_overlay = max(math.floor((img_overlay - 5) / 17 + 0.5), 0) * 17 + 5
+    img_geiru_drop = max(math.floor(img_geiru_drop / 17 + 0.5), 0) * 17
+    latent_video_overlay = math.floor((img_overlay - 5) / 17) * 5 + 2
+    latent_video_geiru_drop = math.floor(img_geiru_drop / 17) * 5
+    latent_audio_overlay = math.floor(img_overlay / _VIDEO_FPS * _AUDIO_HZ + 0.5)
+    overlay_ratio = min(max(overlay_ratio, 0.0), 1.0)
+
+    _, av_latent_prev_tail, _, _, video_latent_prev_head, _, audio_latent_prev_head, _ = _AVLatentSlice(av_latent_prev, -(latent_video_overlay + latent_video_geiru_drop), 0)
+    _, _, _, _, video_latent_prev_tail, _, audio_latent_prev_tail, _ = _AVLatentSlice(av_latent_prev_tail, latent_video_overlay, 0)
+    _, _, _, _, video_latent_next_head, video_latent_next_tail, audio_latent_next_head, audio_latent_next_tail = _AVLatentSlice(av_latent_next, latent_video_overlay, 0)
 
     s_prev = video_latent_prev_tail["samples"]
     s_next = video_latent_next_head["samples"]
@@ -212,71 +266,83 @@ def _AVLatentConcat(av_latent_prev, av_latent_next, overlay, overlay_ratio):
     audio_latent_out["samples"] = torch.cat((audio_latent_prev_head["samples"], audio_latent_overlay["samples"], audio_latent_next_tail["samples"]), dim=-1)
     av_latent_out = _AVLatentCombine(video_latent_out, audio_latent_out)
     
-    return av_latent_out, overlay, overlay_ratio
+    return av_latent_out, img_overlay, img_geiru_drop, overlay_ratio
 
-def _AVLatentPinnedContext(av_latent, av_latent_prev, overlay, overlay_video_mask_noise = 0.0, overlay_audio_mask_noise = 0.0):
+def _AVLatentPinnedContext(av_latent, av_latent_prev, audio_latent_locked, img_overlay, img_geiru_drop, overlay_video_mask_noise = 0.0, overlay_audio_mask_noise = 0.0):
+    img_overlay = max(math.floor((img_overlay - 5) / 17 + 0.5), 0) * 17 + 5
+    img_geiru_drop = max(math.floor(img_geiru_drop / 17 + 0.5), 0) * 17
+    latent_video_overlay = math.floor((img_overlay - 5) / 17) * 5 + 2
+    latent_video_geiru_drop = math.floor(img_geiru_drop / 17) * 5
+    latent_audio_overlay = math.floor(img_overlay / _VIDEO_FPS * _AUDIO_HZ + 0.5)
     overlay_video_mask_noise = min(max(overlay_video_mask_noise, 0.0), 1.0)
     overlay_audio_mask_noise = min(max(overlay_audio_mask_noise, 0.0), 1.0)
-    video_overlay = max(math.ceil((overlay - 2) / 5), 0) * 5 + 2
-    #frame_overlay = (overlay_video - 2) / 5 * 17 + 5
-    audio_overlay = math.floor((math.ceil((video_overlay % 5) / 5) * ((video_overlay % 5) * 4  - 3) + math.floor(video_overlay / 5) * 17) / _VIDEO_FPS * _AUDIO_HZ + 0.5)
 
-    _, _, _, _, _, video_latent_prev_tail, _, audio_latent_prev_tail = _AVLatentSlice(av_latent_prev, -video_overlay, 0)
-    _, _, _, _, _, video_latent_tail, _, audio_latent_tail = _AVLatentSlice(av_latent, video_overlay, 0)
+    av_samples = av_latent["samples"].unbind()
+    video_samples_frames = av_samples[0].shape[av_samples[0].ndim - 3]
+    audio_samples_frames = math.floor((math.ceil((video_samples_frames % 5) / 5) * ((video_samples_frames % 5) * 4  - 3) + math.floor(video_samples_frames / 5) * 17) / _VIDEO_FPS * _AUDIO_HZ + 0.5)
+
+    _, av_latent_prev_tail, _, _, _, _, _, _ = _AVLatentSlice(av_latent_prev, -(latent_video_overlay + latent_video_geiru_drop), 0)
+    _, _, _, _, video_latent_prev_tail, _, audio_latent_prev_tail, _ = _AVLatentSlice(av_latent_prev_tail, latent_video_overlay, 0)
+    _, _, _, _, _, video_latent_tail, _, audio_latent_tail = _AVLatentSlice(av_latent, latent_video_overlay, 0)
     
     video_samples = torch.cat((video_latent_prev_tail["samples"], video_latent_tail["samples"]), dim=-3)
     video_noise_mask = torch.ones_like(video_samples[:, :1, :, :1, :1], dtype=torch.float32)
-    video_noise_mask[:, :, :video_overlay] = overlay_video_mask_noise
+    video_noise_mask[:, :, :latent_video_overlay] = overlay_video_mask_noise
     video_noise_mask = video_noise_mask.expand_as(video_samples)
-    audio_samples = torch.cat((audio_latent_prev_tail["samples"], audio_latent_tail["samples"]), dim=-1)
+
+    audio_samples = None
+    if audio_latent_locked is None:
+        audio_samples = torch.cat((audio_latent_prev_tail["samples"], audio_latent_tail["samples"]), dim=-1)
+    else:
+        audio_samples = audio_latent_locked["samples"]
+    audio_samples = _AVLatent_Fit_Audio_by_Length(audio_samples, audio_samples_frames, audio_samples.ndim - 1)
     audio_noise_mask = torch.ones_like(audio_samples[:, :1, :1, :], dtype=torch.float32)
-    audio_noise_mask[..., :audio_overlay] = overlay_audio_mask_noise
+    if audio_latent_locked is None:
+        audio_noise_mask[..., :latent_audio_overlay] = overlay_audio_mask_noise
+        # audio_noise_mask[..., :latent_audio_overlay] = torch.linspace(overlay_audio_mask_noise, 1.0, latent_audio_overlay, dtype=torch.float32)
+    else:
+        audio_noise_mask[..., :audio_samples_frames] = overlay_audio_mask_noise
     audio_noise_mask = audio_noise_mask.expand_as(audio_samples)
 
     av_latent_out = av_latent.copy()
     av_latent_out["samples"] = comfy.nested_tensor.NestedTensor((video_samples, audio_samples)) 
     av_latent_out["noise_mask"] = comfy.nested_tensor.NestedTensor((video_noise_mask, audio_noise_mask))
 
-    return av_latent_out, video_overlay, video_noise_mask, audio_noise_mask
+    return av_latent_out, img_overlay, img_geiru_drop, overlay_video_mask_noise, overlay_audio_mask_noise
 
-def _GetVideoLatentSizeAndCount(samples):
-    if samples.ndim == 5:
-        batch_size, channels, frames, height, width = samples.shape
-    else:
-        batch_size, channels, height, width = samples.shape
-        frames = 1
 
-    return batch_size, channels, frames, height, width
+class BZ_H3AVLatentInfo(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="BZ_H3AVLatentInfo",
+            display_name = "BZ_H3AVLatentInfo",
+            description = "Get minimax h3 av latent info",
+            search_aliases=["get latent info", "get latent size and count"],
+            category="BZ_H3LongVideo/H3Latent",
+            inputs=[
+                io.Latent.Input("av_latent", tooltip="AV latent to get info from"),
+            ],
+            outputs=[
+                io.Latent.Output(display_name="av_latent"),
+                io.Int.Output(display_name="video_batch_size"),
+                io.Int.Output(display_name="video_channels"),
+                io.Int.Output(display_name="video_frames"),
+                io.Int.Output(display_name="video_width"),
+                io.Int.Output(display_name="video_height"),
+                io.Int.Output(display_name="audio_batch_size"),
+                io.Int.Output(display_name="audio_latent_channels"),
+                io.Int.Output(display_name="audio_channels"),
+                io.Int.Output(display_name="audio_length"),
+                io.Mask.Output(display_name="video_noise_mask"),
+                io.Mask.Output(display_name="audio_noise_mask"),
+            ],
+        )
 
-def _GetAudioLatentSizeAndCount(samples):
-    if samples.ndim == 4:
-        batch_size, latent_channels, audio_channels, length = samples.shape
-    else:
-        batch_size, latent_channels, length = samples.shape
-        audio_channels = 1
-
-    return batch_size, latent_channels, audio_channels, length
-
-def _AVLatentInfo(av_latent):    
-    latents = av_latent["samples"].unbind()
-    video_samples = latents[0]
-    audio_samples = latents[1]
-    video_batch_size, video_channels, video_frames, video_height, video_width = _GetVideoLatentSizeAndCount(video_samples)
-    audio_batch_size, audio_latent_channels, audio_channels, audio_length = _GetAudioLatentSizeAndCount(audio_samples)
-    
-    masks = av_latent.get("noise_mask", None)
-    if masks is None:
-        video_noise_mask = torch.ones_like(video_samples[:, :1, :, :1, :1], dtype=torch.float32)
-        video_noise_mask = video_noise_mask.expand_as(video_samples)
-        audio_noise_mask = torch.ones_like(audio_samples[:, :1, :1, :], dtype=torch.float32)
-        audio_noise_mask = audio_noise_mask.expand_as(audio_samples)
-        masks = comfy.nested_tensor.NestedTensor((video_noise_mask, audio_noise_mask))
-
-    masks = masks.unbind()
-    video_noise_mask = masks[0]
-    audio_noise_mask = masks[1]
-    return av_latent, video_batch_size, video_channels, video_frames, video_width, video_height, audio_batch_size, audio_latent_channels, audio_channels, audio_length, video_noise_mask, audio_noise_mask
-
+    @classmethod
+    def execute(cls, av_latent) -> io.NodeOutput:
+        av_latent, video_batch_size, video_channels, video_frames, video_width, video_height, audio_batch_size, audio_latent_channels, audio_channels, audio_length, video_noise_mask, audio_noise_mask = _AVLatentInfo(av_latent)
+        return io.NodeOutput(av_latent, video_batch_size, video_channels, video_frames, video_width, video_height, audio_batch_size, audio_latent_channels, audio_channels, audio_length, video_noise_mask, audio_noise_mask)
 
 class BZ_H3AVLatentSlice(io.ComfyNode):
     @classmethod
@@ -313,19 +379,21 @@ class BZ_H3AVLatentConcat(io.ComfyNode):
             inputs=[
                 io.Latent.Input("av_latent_prev"),
                 io.Latent.Input("av_latent_next"),
-                io.Int.Input("overlay", default=7, min=0, max=nodes.MAX_RESOLUTION, step=1),
-                io.Float.Input("overlay_ratio", default=1.0, min=0, max=1, step=0.001),
+                io.Int.Input("img_overlay", default=22, min=5, max=nodes.MAX_RESOLUTION, step=1),
+                io.Int.Input("img_geiru_drop", default=0, min=0, max=nodes.MAX_RESOLUTION, step=17, tooltip = "Number of tail frames dropped from the previous AV Latent. Defaults to 0; the value must be a multiple of 17."),
+                io.Float.Input("overlay_ratio", default=1.0, min=0.0, max=1.0, step=0.001),
             ],
             outputs=[
                 io.Latent.Output(display_name="av_latent"),
-                io.Int.Output(display_name="overlay"),
+                io.Int.Output(display_name="img_overlay"),
+                io.Int.Output(display_name="img_geiru_drop"),
             ],
         )
 
     @classmethod
-    def execute(cls, av_latent_prev, av_latent_next, overlay, overlay_ratio, geiru_drop = 0) -> io.NodeOutput:
-        av_latent_out, video_overlay, _ = _AVLatentConcat(av_latent_prev, av_latent_next, overlay, overlay_ratio)
-        return io.NodeOutput(av_latent_out, video_overlay)
+    def execute(cls, av_latent_prev, av_latent_next, img_overlay, img_geiru_drop, overlay_ratio) -> io.NodeOutput:
+        av_latent_out, img_overlay, img_geiru_drop, _ = _AVLatentConcat(av_latent_prev, av_latent_next, img_overlay, img_geiru_drop, overlay_ratio)
+        return io.NodeOutput(av_latent_out, img_overlay, img_geiru_drop)
 
 class BZ_H3AVLatentPinnedContext(io.ComfyNode):
     @classmethod
@@ -337,63 +405,35 @@ class BZ_H3AVLatentPinnedContext(io.ComfyNode):
             inputs=[
                 io.Latent.Input("av_latent"),
                 io.Latent.Input("av_latent_prev"),
-                io.Int.Input("overlay", default=7, min=0, max=nodes.MAX_RESOLUTION, step=1),
+                io.Latent.Input("audio_latent_locked", optional=True),
+                io.Int.Input("img_overlay", default=22, min=5, max=nodes.MAX_RESOLUTION, step=1),
+                io.Int.Input("img_geiru_drop", default=0, min=0, max=nodes.MAX_RESOLUTION, step=17, tooltip = "Number of tail frames dropped from the previous AV Latent. Defaults to 0; the value must be a multiple of 17."),
                 io.Float.Input("overlay_video_mask_noise", default=0.0, min=0.0, max=1.0, step=0.001),
                 io.Float.Input("overlay_audio_mask_noise", default=0.0, min=0.0, max=1.0, step=0.001),
             ],
             outputs=[
                 io.Latent.Output(display_name="av_latent"),
-                io.Int.Output(display_name="overlay"),
+                io.Int.Output(display_name="img_overlay"),
+                io.Int.Output(display_name="img_geiru_drop"),
             ],
         )
 
     @classmethod
-    def execute(cls, av_latent, av_latent_prev, overlay, overlay_video_mask_noise = 0.0, overlay_audio_mask_noise = 0.0) -> io.NodeOutput:
-        av_latent_out, video_overlay, video_noise_mask, audio_noise_mask = _AVLatentPinnedContext(av_latent, av_latent_prev, overlay, overlay_video_mask_noise, overlay_audio_mask_noise)
-        return io.NodeOutput(av_latent_out, video_overlay)
-
-class BZ_H3AVLatentInfo(io.ComfyNode):
-    @classmethod
-    def define_schema(cls):
-        return io.Schema(
-            node_id="BZ_H3AVLatentInfo",
-            search_aliases=["get latent info", "get latent size and count"],
-            category="BZ_H3LongVideo/H3Latent",
-            inputs=[
-                io.Latent.Input("av_latent"),
-            ],
-            outputs=[
-                io.Latent.Output(display_name="av_latent"),
-                io.Int.Output(display_name="video_batch_size"),
-                io.Int.Output(display_name="video_channels"),
-                io.Int.Output(display_name="video_frames"),
-                io.Int.Output(display_name="video_width"),
-                io.Int.Output(display_name="video_height"),
-                io.Int.Output(display_name="audio_batch_size"),
-                io.Int.Output(display_name="audio_latent_channels"),
-                io.Int.Output(display_name="audio_channels"),
-                io.Int.Output(display_name="audio_length"),
-                io.Mask.Output(display_name="video_noise_mask"),
-                io.Mask.Output(display_name="audio_noise_mask"),
-            ],
-        )
-
-    @classmethod
-    def execute(cls, av_latent) -> io.NodeOutput:
-        av_latent, video_batch_size, video_channels, video_frames, video_width, video_height, audio_batch_size, audio_latent_channels, audio_channels, audio_length, video_noise_mask, audio_noise_mask = _AVLatentInfo(av_latent)
-        return io.NodeOutput(av_latent, video_batch_size, video_channels, video_frames, video_width, video_height, audio_batch_size, audio_latent_channels, audio_channels, audio_length, video_noise_mask, audio_noise_mask)
+    def execute(cls, av_latent, av_latent_prev, audio_latent_locked = None, img_overlay = 22, img_geiru_drop = 0, overlay_video_mask_noise = 0.0, overlay_audio_mask_noise = 0.0) -> io.NodeOutput:
+        av_latent_out, img_overlay, img_geiru_drop, _, _ = _AVLatentPinnedContext(av_latent, av_latent_prev, audio_latent_locked, img_overlay, img_geiru_drop, overlay_video_mask_noise, overlay_audio_mask_noise)
+        return io.NodeOutput(av_latent_out, img_overlay, img_geiru_drop)
 
 
 NODE_CLASS_MAPPINGS = {
+    "BZ_H3AVLatentInfo": BZ_H3AVLatentInfo,
     "BZ_H3AVLatentSlice": BZ_H3AVLatentSlice,
     "BZ_H3AVLatentConcat": BZ_H3AVLatentConcat,
     "BZ_H3AVLatentPinnedContext": BZ_H3AVLatentPinnedContext,
-    "BZ_H3AVLatentInfo": BZ_H3AVLatentInfo,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
+    "BZ_H3AVLatentInfo": "H3 AV Latent Info(Beizi)",
     "BZ_H3AVLatentSlice": "H3 AV Latent Slice(Beizi)",
     "BZ_H3AVLatentConcat": "H3 AV Latent Concat(Beizi)",
     "BZ_H3AVLatentPinnedContext": "H3 AV Latent PinnedContext(Beizi)",
-    "BZ_H3AVLatentInfo": "H3 AV Latent Info(Beizi)",
 }
