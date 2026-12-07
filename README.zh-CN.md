@@ -6,6 +6,14 @@
 
 这个节点包提供 H3 专用的节点。
 
+## 注意事项
+
+- img_geiru_drop 参数
+  - 这个参数用于控制 AV Latent 的尾帧丢弃数量，默认值为0，数值为17的整数倍。
+  - minimax h3 生成视频的尾部几帧：画质会劣化，音频会静音，在循环生成长视频时，可以丢弃这些帧，从而保证画质不劣化，音频能续接。
+  - 若是视频时长较短且有固定的音频时（比如两分钟以内的MV），可以将此参数设置为0；其他时候建议设置为17。
+
+
 ## 节点
 
 - **BZ_H3AVLatentInfo**
@@ -39,3 +47,19 @@
     - img_geiru_drop ： 前一个 AV Latent 的尾帧丢弃数量，默认值为0，数值为17的整数倍。
     - overlay_video_mask_noise ： 视频重叠帧的遮罩强度，默认为0.0，推荐[0.0, 0.1]。
     - overlay_audio_mask_noise ： 音频重叠帧的遮罩强度，默认为0.0。
+
+- **BZ_SaveH3AVLatent**
+  - 用于保存 AV Latent 。
+  - 节点参数如下：
+    - av_latent ： MiniMax H3 的 AV Latent 。
+    - filename_prefix ： AV Latent 文件的保存路径。
+
+- **BZ_LoadH3AVLatent**
+  - 从input目录中，加载 AV Latent 文件。
+  - 节点参数如下：
+    - av_latent ： AV Latent 文件的路径。
+
+- **BZ_LoadH3AVLatentSimple**
+  - 从input目录和output目录中，加载 AV Latent 文件。
+  - 节点参数如下：
+    - av_latent ： AV Latent 文件的路径。

@@ -353,8 +353,8 @@ class BZ_H3AVLatentSlice(io.ComfyNode):
             category="BZ_H3LongVideo/H3Latent",
             inputs=[
                 io.Latent.Input("av_latent"),
-                io.Int.Input("index", default=0, min=-nodes.MAX_RESOLUTION, max=nodes.MAX_RESOLUTION, step=1),
-                io.Int.Input("overlay", default=7, min=0, max=nodes.MAX_RESOLUTION, step=1),
+                io.Int.Input("index", default=0, min=-nodes.MAX_RESOLUTION, max=nodes.MAX_RESOLUTION, step=1, tooltip="Frame index of the AV Latent. The AV Latent is split into two slices ([0, index-1] and [index - overlay, end])."),
+                io.Int.Input("overlay", default=7, min=0, max=nodes.MAX_RESOLUTION, step=1, tooltip="Number of frames to overlay between the two slices. Defaults to 7 (equivalent to 22 image frames)."),
             ],
             outputs=[
                 io.Latent.Output(display_name="head_av_latent"),
@@ -379,9 +379,9 @@ class BZ_H3AVLatentConcat(io.ComfyNode):
             inputs=[
                 io.Latent.Input("av_latent_prev"),
                 io.Latent.Input("av_latent_next"),
-                io.Int.Input("img_overlay", default=22, min=5, max=nodes.MAX_RESOLUTION, step=1),
+                io.Int.Input("img_overlay", default=22, min=5, max=nodes.MAX_RESOLUTION, step=1, tooltip = "Number of overlapping frames. Defaults to 22, minimum 5; the value must satisfy 17n+5."),
                 io.Int.Input("img_geiru_drop", default=0, min=0, max=nodes.MAX_RESOLUTION, step=17, tooltip = "Number of tail frames dropped from the previous AV Latent. Defaults to 0; the value must be a multiple of 17."),
-                io.Float.Input("overlay_ratio", default=1.0, min=0.0, max=1.0, step=0.001),
+                io.Float.Input("overlay_ratio", default=1.0, min=0.0, max=1.0, step=0.001, tooltip="Blending coefficient for the overlapping frames. Defaults to 1.0."),
             ],
             outputs=[
                 io.Latent.Output(display_name="av_latent"),
@@ -405,11 +405,11 @@ class BZ_H3AVLatentPinnedContext(io.ComfyNode):
             inputs=[
                 io.Latent.Input("av_latent"),
                 io.Latent.Input("av_latent_prev"),
-                io.Latent.Input("audio_latent_locked", optional=True),
-                io.Int.Input("img_overlay", default=22, min=5, max=nodes.MAX_RESOLUTION, step=1),
+                io.Latent.Input("audio_latent_locked", optional=True, tooltip="The encoded audio latent used to lock the audio. This is an optional parameter; if it is not provided, the model generates the audio."),
+                io.Int.Input("img_overlay", default=22, min=5, max=nodes.MAX_RESOLUTION, step=1, tooltip = "Number of overlapping frames. Defaults to 22, minimum 5; the value must satisfy 17n+5."),
                 io.Int.Input("img_geiru_drop", default=0, min=0, max=nodes.MAX_RESOLUTION, step=17, tooltip = "Number of tail frames dropped from the previous AV Latent. Defaults to 0; the value must be a multiple of 17."),
-                io.Float.Input("overlay_video_mask_noise", default=0.0, min=0.0, max=1.0, step=0.001),
-                io.Float.Input("overlay_audio_mask_noise", default=0.0, min=0.0, max=1.0, step=0.001),
+                io.Float.Input("overlay_video_mask_noise", default=0.0, min=0.0, max=1.0, step=0.001, tooltip="Mask strength for the video overlapping frames. Defaults to 0.0; recommended range [0.0, 0.1]."),
+                io.Float.Input("overlay_audio_mask_noise", default=0.0, min=0.0, max=1.0, step=0.001, tooltip="Mask strength for the audio overlapping frames. Defaults to 0.0."),
             ],
             outputs=[
                 io.Latent.Output(display_name="av_latent"),
