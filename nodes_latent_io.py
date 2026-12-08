@@ -57,6 +57,7 @@ def _save_av_latent(av_latent, filename_prefix="ComfyUI", prompt=None, extra_png
                 metadata[x] = json.dumps(extra_pnginfo[x])
 
     file_name = f"{filename}_{counter:05}_{_AVLatent_Extensions}"
+    output_file_name = f"{filename_prefix}_{counter:05}_{_AVLatent_Extensions} [output]"
 
     results = [{
         "filename": file_name,
@@ -76,10 +77,12 @@ def _save_av_latent(av_latent, filename_prefix="ComfyUI", prompt=None, extra_png
         output[f"latent_tensor_{index}"] = tensor.detach().contiguous()
 
     comfy.utils.save_torch_file(output, file_path, metadata=metadata)
-    return av_latent, results
+    return av_latent, results, output_file_name, file_path
 
 def _load_av_latent(av_latent_path):
     av_latent_path = folder_paths.get_annotated_filepath(av_latent_path)
+    if av_latent_path is None or not isinstance(av_latent_path, str) or not av_latent_path.endswith(_AVLatent_Extensions) or not os.path.isfile(av_latent_path):
+        raise Exception("av_latent is not a valid path: " + av_latent_path)
     latent = safetensors.torch.load_file(av_latent_path, device="cpu")
     
     multiplier = 1.0
@@ -105,7 +108,7 @@ def _load_av_latent(av_latent_path):
 
 
 class BZ_SaveH3AVLatent:
-    SEARCH_ALIASES = ["export av latent"]
+    SEARCH_ALIASES = ["export av latent", "save av latent"]
 
     def __init__(self):
         self.output_dir = folder_paths.get_output_directory()
@@ -117,8 +120,8 @@ class BZ_SaveH3AVLatent:
             "filename_prefix": ("STRING", {"default": "latents/ComfyUI"})},
             "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO"},
         }
-    RETURN_TYPES = ("LATENT",)
-    RETURN_NAMES = ("av_latent",)
+    RETURN_TYPES = ("LATENT", "STRING")
+    RETURN_NAMES = ("av_latent", "file_name")
     FUNCTION = "save"
 
     OUTPUT_NODE = True
@@ -126,11 +129,11 @@ class BZ_SaveH3AVLatent:
     CATEGORY = "BZ_H3LongVideo/H3Latent"
 
     def save(self, av_latent, filename_prefix="ComfyUI", prompt=None, extra_pnginfo=None):
-        _, results = _save_av_latent(av_latent, filename_prefix, prompt, extra_pnginfo)
-        return { "ui": { "latents": results }, "result": (av_latent,) }
+        _, results, file_name, full_file_path = _save_av_latent(av_latent, filename_prefix, prompt, extra_pnginfo)
+        return { "ui": { "latents": results }, "result": (av_latent, file_name) }
 
 class BZ_LoadH3AVLatent:
-    SEARCH_ALIASES = ["import av latent", "open av latent"]
+    SEARCH_ALIASES = ["import av latent", "open av latent", "load av latent"]
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -160,7 +163,7 @@ class BZ_LoadH3AVLatent:
         return True
 
 class BZ_LoadH3AVLatentSimple:
-    SEARCH_ALIASES = ["import av latent", "open av latent"]
+    SEARCH_ALIASES = ["import av latent", "open av latent", "load av latent"]
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -198,15 +201,51 @@ class BZ_LoadH3AVLatentSimple:
             return "Invalid av latent file: {}".format(av_latent)
         return True
 
+class BZ_LoadH3AVLatentPath:
+    SEARCH_ALIASES = ["import av latent", "open av latent", "load av latent"]
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "av_latent": ("STRING", {"multiline": False, "default": "latents/ComfyUI_00001_.avlatent [output]", "tooltip": "Path to the AV latent file. Use [output] to indicate that the file is in the output directory, [temp] to indicate that the file is in the temporary directory, [input] to indicate that the file is in the input directory, otherwise it indicates that the file is in the input directory."}),
+                #"av_latent": ("STRING", {"placeholder": "ComfyUI_00001_.avlatent"}),
+                },
+            }
+
+    CATEGORY = "BZ_H3LongVideo/H3Latent"
+
+    RETURN_TYPES = ("LATENT", )
+    FUNCTION = "load"
+
+    def load(self, av_latent):
+        samples = _load_av_latent(av_latent)
+        return ({"samples": samples},)
+
+    @classmethod
+    def IS_CHANGED(cls, av_latent):
+        file_path = folder_paths.get_annotated_filepath(av_latent)
+        return _hash_file(file_path)
+
+    @classmethod
+    def VALIDATE_INPUTS(cls, av_latent):
+        if av_latent is None or not isinstance(av_latent, str):
+            return True
+        if not folder_paths.exists_annotated_filepath(av_latent):
+            return "Invalid av latent file: {}".format(av_latent)
+        return True
+
 
 NODE_CLASS_MAPPINGS = {
     "BZ_SaveH3AVLatent": BZ_SaveH3AVLatent,
     "BZ_LoadH3AVLatent": BZ_LoadH3AVLatent,
     "BZ_LoadH3AVLatentSimple": BZ_LoadH3AVLatentSimple,
+    "BZ_LoadH3AVLatentPath": BZ_LoadH3AVLatentPath,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
     "BZ_SaveH3AVLatent": "BZ_SaveH3AVLatent",
     "BZ_LoadH3AVLatent": "BZ_LoadH3AVLatent",
     "BZ_LoadH3AVLatentSimple": "BZ_LoadH3AVLatentSimple",
+    "BZ_LoadH3AVLatentPath": "BZ_LoadH3AVLatentPath",
 }

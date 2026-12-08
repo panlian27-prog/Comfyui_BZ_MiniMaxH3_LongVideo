@@ -62,3 +62,8 @@ This node pack provides nodes dedicated to H3.
   - Loads an AV Latent file from the input and output directories.
   - Node parameters:
     - av_latent: Path to the AV Latent file.
+
+- **BZ_LoadH3AVLatentPath**
+  - Loads an AV Latent file from the input, output, and temp directories.
+  - Node parameters:
+    - av_latent: Path to the AV Latent file. A filename suffix of [output] means the file is in the output directory, [temp] means it is in the temp directory, and [input] means it is in the input directory; otherwise, the file is treated as being in the input directory.
