@@ -115,10 +115,12 @@ class BZ_SaveH3AVLatent:
 
     @classmethod
     def INPUT_TYPES(cls):
-        return { "required": {
-            "av_latent": ("LATENT",),
-            "filename_prefix": ("STRING", {"default": "latents/ComfyUI"})},
-            "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO"},
+        return {
+            "required": {
+                "av_latent": ("LATENT",),
+                "filename_prefix": ("STRING", {"default": "latents/ComfyUI"}),
+                },
+                "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO"},
         }
     RETURN_TYPES = ("LATENT", "STRING")
     RETURN_NAMES = ("av_latent", "file_name")

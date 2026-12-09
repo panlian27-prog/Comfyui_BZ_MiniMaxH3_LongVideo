@@ -65,6 +65,21 @@
     - av_latent ： AV Latent 文件的路径。
 
 - **BZ_LoadH3AVLatentPath**
-  - 从inpu、output、temp目录中，加载 AV Latent 文件。
+  - 从input、output、temp目录中，加载 AV Latent 文件。
   - 节点参数如下：
     - av_latent ： AV Latent 文件的路径。文件名后缀使用[output]表示文件在输出目录中，使用[temp]表示文件在临时目录中，使用[input]表示文件在输入目录中，否则表示文件在输入目录中。
+
+- **BZ_H3AV_StreamDecodeAndSave**
+  - 流式解码 AV Latent 到视频：分段解码并存盘，最后使用 ffmpeg 工具将分段视频合并成一个视频文件。
+  - 节点参数如下：
+    - av_latent ： 需要解码的 AV Latent 。
+    - video_vae ： 视频的 VAE 。
+    - audio_vae ： 音频的 VAE ，可选项，若为空，则不会解码音频。
+    - filename_prefix ： 视频文件的保存路径。
+    - img_window_frame ： 每次解码的图像帧数，数值符合 17n+5 ；若小于等于img_overlay_frame，则一次性全部解码。
+    - img_overlay_frame ： 每次解码的图像重叠帧数，数值符合 17n+5 ，最小值为5。
+    - fps ： 视频的帧率，Minimax H3 恒定为24.0 。
+    - crf ： 视频质量，数值越小，质量越高，体积越大。
+    - bit_depth ： 视频的位深度，sRGB为8，HDR为10。
+    - color_space ： 视频的颜色空间（"sRGB", "HDR", "HDR PQ"）。
+    - chroma_subsampling ： 视频的色度抽样（"444", "422", "420"）。

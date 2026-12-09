@@ -30,7 +30,7 @@ def _GetAudioLatentSizeAndCount(samples):
 def _AVLatentInfo(av_latent):    
     latents = av_latent["samples"].unbind()
     video_samples = latents[0]
-    audio_samples = latents[1]
+    audio_samples = latents[-1]
     video_batch_size, video_channels, video_frames, video_height, video_width = _GetVideoLatentSizeAndCount(video_samples)
     audio_batch_size, audio_latent_channels, audio_channels, audio_length = _GetAudioLatentSizeAndCount(audio_samples)
     

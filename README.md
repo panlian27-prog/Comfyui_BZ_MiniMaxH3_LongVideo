@@ -67,3 +67,18 @@ This node pack provides nodes dedicated to H3.
   - Loads an AV Latent file from the input, output, and temp directories.
   - Node parameters:
     - av_latent: Path to the AV Latent file. A filename suffix of [output] means the file is in the output directory, [temp] means it is in the temp directory, and [input] means it is in the input directory; otherwise, the file is treated as being in the input directory.
+
+- **BZ_H3AV_StreamDecodeAndSave**
+  - Stream-decodes an AV Latent to video: decodes in segments and saves them to disk, then merges the segment videos into one video file using ffmpeg.
+  - Node parameters:
+    - av_latent: The AV Latent to be decoded.
+    - video_vae: The video VAE.
+    - audio_vae: The audio VAE. Optional; if empty, the audio is not decoded.
+    - filename_prefix: The save path for the video file.
+    - img_window_frame: Number of image frames decoded per pass; the value must satisfy 17n+5. If it is less than or equal to img_overlay_frame, everything is decoded in one pass.
+    - img_overlay_frame: Number of overlapping image frames per decoding pass; the value must satisfy 17n+5, with a minimum of 5.
+    - fps: Video frame rate. Minimax H3 is fixed at 24.0.
+    - crf: Video quality. Lower values mean higher quality and larger file size.
+    - bit_depth: Video bit depth. 8 for sRGB, 10 for HDR.
+    - color_space: Video color space ("sRGB", "HDR", "HDR PQ").
+    - chroma_subsampling: Video chroma subsampling ("444", "422", "420").
