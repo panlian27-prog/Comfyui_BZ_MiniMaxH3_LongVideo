@@ -283,6 +283,8 @@ def _AVLatentPinnedContext(av_latent, av_latent_prev, audio_latent_locked, img_o
 
     _, av_latent_prev_tail, _, _, _, _, _, _ = _AVLatentSlice(av_latent_prev, -(latent_video_overlay + latent_video_geiru_drop), 0)
     _, _, _, _, video_latent_prev_tail, _, audio_latent_prev_tail, _ = _AVLatentSlice(av_latent_prev_tail, latent_video_overlay, 0)
+    latent_video_overlay = min(latent_video_overlay, video_latent_prev_tail["samples"].shape[video_latent_prev_tail["samples"].ndim - 3])
+    latent_audio_overlay = math.floor((math.ceil((latent_video_overlay % 5) / 5) * ((latent_video_overlay % 5) * 4  - 3) + math.floor(latent_video_overlay / 5) * 17) / _VIDEO_FPS * _AUDIO_HZ + 0.5)
     _, _, _, _, _, video_latent_tail, _, audio_latent_tail = _AVLatentSlice(av_latent, latent_video_overlay, 0)
     
     video_samples = torch.cat((video_latent_prev_tail["samples"], video_latent_tail["samples"]), dim=-3)
