@@ -49,7 +49,7 @@ def _concat_clip_video(cache_clip_file_list_full_path, full_file_path, complete_
         else:
             cmd.extend(["-c", "copy"])
         cmd.extend(["-y", full_file_path])
-        print(f"@_concat_clip_video ffmpeg command: {" ".join(cmd)}")
+        print(f"@_concat_clip_video() ffmpeg command: {" ".join(cmd)}")
 
         proc = subprocess.run(cmd, stderr=subprocess.PIPE, stdout=subprocess.PIPE, encoding='utf-8')
         if proc.returncode != 0:
@@ -193,9 +193,6 @@ def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
     if filename_prefix is None or not isinstance(filename_prefix, str) or not filename_prefix.strip():
         filename_prefix = "video/ComfyUI"
     filename_prefix = filename_prefix.strip()
-    full_output_folder, filename, counter, subfolder, filename_prefix = folder_paths.get_save_image_path(filename_prefix, folder_paths.get_output_directory())
-    cache_clip_prefix = f"{filename_prefix}_{counter:05}/cache_clip"
-    cache_clip_file_list_prefix = f"{filename_prefix}_{counter:05}/file_list"
     img_overlay_frame = math.floor((max(img_overlay_frame, 5) - 5) / 17 + 0.5) * 17 + 5
     img_window_frame = math.floor((max(img_window_frame, img_overlay_frame) - 5) / 17 + 0.5) * 17 + 5
     video_overlay_frame = math.ceil((img_overlay_frame - 5) / 17 * 5 + 2)
@@ -218,17 +215,36 @@ def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
     if audio_frames <= 0:
         audio_samples = None
 
-    if img_window_frame <= img_overlay_frame or img_window_frame >= video_frames:
+    if img_window_frame <= img_overlay_frame or video_window_frame >= video_frames:
         images, audio = _av_clip_decode(video_vae, audio_vae, video_samples, audio_samples, audio_sample_rate)
         output_file_name, full_file_path = _save_video(images, audio, filename_prefix, fps, crf, bit_depth, color_space, chroma_subsampling, saved_metadata)
     else:
+        output_dir = os.path.abspath(folder_paths.get_output_directory())
+        full_output_folder, filename, counter, subfolder, filename_prefix = folder_paths.get_save_image_path(filename_prefix, output_dir)
+        cache_clip_prefix = f"{filename_prefix}_{counter:05}/cache_clip"
+        cache_clip_file_list_prefix = f"{filename_prefix}_{counter:05}/file_list"
+        #full_output_folder, filename, counter, subfolder, filename_prefix = folder_paths.get_save_image_path(filename_prefix, folder_paths.get_output_directory())
+        extension = Types.VideoContainer.get_extension(_Video_Format_Name)
+        file = f"{filename}_{counter:05}_.{extension}"
+        output_file_name = f"{filename_prefix}_{counter:05}_.{extension} [output]"
+        full_file_path = os.path.abspath(os.path.join(full_output_folder, file))
+        # 先创建目录，保持住 metadata
+        full_clip_dir_path = os.path.abspath(os.path.join(full_output_folder, f"{filename}_{counter:05}/"))
+        if os.path.commonpath((output_dir, full_clip_dir_path)) != output_dir:
+            raise ValueError(f"Refuse to write file outside of output directory: {full_file_path}")
+        os.makedirs(full_clip_dir_path, exist_ok=True)
+        print(f"@_av_stream_decode_and_save() makedirs: {full_clip_dir_path}")
+        # 分段解码并存盘，最后合并
         video_frame_flag = 0
         images_overlay = None
         clip_file_list = []
         while video_frame_flag < video_frames:
-            video_frame_index = video_frame_flag
-            video_frame_flag = video_frame_flag + video_window_frame - video_overlay_frame
-            print(f"video_frame_index: {video_frame_index} - {type(video_frame_index)}")
+            head_video_frame_overlay = 0
+            if images_overlay is not None:
+                head_video_frame_overlay = video_overlay_frame
+            video_frame_index = video_frame_flag - head_video_frame_overlay
+            video_frame_flag = video_frame_index + video_window_frame
+            print(f"@_av_stream_decode_and_save() video_frame_index: {video_frame_index} - {type(video_frame_index)}")
 
             audio_start_time = video_frame_index / 5 * 17 / fps
             audio_frame_index = math.floor(audio_start_time * _AUDIO_HZ)
@@ -258,18 +274,10 @@ def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
             output_clip_file_name, full_clip_file_path = _save_video(images_clip, audio_clip, cache_clip_prefix, fps, crf,
                                                                       bit_depth, color_space, chroma_subsampling, saved_metadata)
             clip_file_list.append(f"file \'{full_clip_file_path}\'")
-        #
+        # 合并
         complete_audio = _vae_decode_audio(audio_vae, audio_samples, audio_sample_rate)
-        #
         str_clip_file_list = "\n".join(clip_file_list)
         cache_clip_file_list_full_path = _save_string(str_clip_file_list, cache_clip_file_list_prefix)
-        #
-        extension = Types.VideoContainer.get_extension(_Video_Format_Name)
-        full_output_folder, filename, counter, subfolder, filename_prefix = folder_paths.get_save_image_path(filename_prefix, folder_paths.get_output_directory())
-        file = f"{filename}_{counter:05}_.{extension}"
-        output_file_name = f"{filename_prefix}_{counter:05}_.{extension} [output]"
-        full_file_path = os.path.abspath(os.path.join(full_output_folder, file))
-        #
         _concat_clip_video(cache_clip_file_list_full_path, full_file_path, complete_audio)
 
     return output_file_name, full_file_path
@@ -282,7 +290,7 @@ class BZ_H3AV_StreamDecodeAndSave(io.ComfyNode):
             display_name="BZ_H3AV_StreamDecodeAndSave",
             search_aliases=["decode", "decode av latent", "stream decode av latent"],
             is_output_node=True,
-            category = "BZ_H3LongVideo/H3Latent",
+            category = "BZ_H3LongVideo/Video",
             essentials_category="Video Tools",
             description="Stream decode Minimax H3 av latent and save video.",
             inputs=[
@@ -319,6 +327,7 @@ class BZ_H3AV_StreamDecodeAndSave(io.ComfyNode):
             hidden=[io.Hidden.prompt, io.Hidden.extra_pnginfo],
             outputs=[
                 io.String.Output("file_name", tooltip = "The file name of the decoded video."),
+                io.String.Output("full_file_path", tooltip = "The full path of the decoded video file."),
             ],
         )
 
@@ -344,7 +353,7 @@ class BZ_H3AV_StreamDecodeAndSave(io.ComfyNode):
         output_file_name, full_file_path = _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
                                                 img_window_frame, img_overlay_frame, fps, crf,
                                                 bit_depth, color_space, chroma_subsampling, saved_metadata)
-        return io.NodeOutput(output_file_name)
+        return io.NodeOutput(output_file_name, full_file_path)
 
 
 NODE_CLASS_MAPPINGS = {
