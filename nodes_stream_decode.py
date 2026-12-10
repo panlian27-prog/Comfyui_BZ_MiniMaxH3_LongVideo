@@ -235,7 +235,9 @@ def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
         os.makedirs(full_clip_dir_path, exist_ok=True)
         print(f"@_av_stream_decode_and_save() makedirs: {full_clip_dir_path}")
         # 分段解码并存盘，最后合并
-        pbar = ProgressBar(video_frames + 10)
+        total_count = math.ceil((video_frames - video_overlay_frame) / (video_window_frame - video_overlay_frame)) + 1
+        step_count = 0
+        pbar = ProgressBar(total_count)
         video_frame_flag = 0
         images_overlay = None
         clip_file_list = []
@@ -245,7 +247,8 @@ def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
                 head_video_frame_overlay = video_overlay_frame
             video_frame_index = video_frame_flag - head_video_frame_overlay
             video_frame_flag = video_frame_index + video_window_frame
-            print(f"@_av_stream_decode_and_save() video_frame_index: {video_frame_index} - {type(video_frame_index)}")
+            step_count += 1
+            print(f"@_av_stream_decode_and_save() <decoding> <{step_count} / {total_count}> video_frame_index: {video_frame_index}")
 
             audio_start_time = video_frame_index / 5 * 17 / fps
             audio_frame_index = math.floor(audio_start_time * _AUDIO_HZ)
@@ -275,15 +278,34 @@ def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
             output_clip_file_name, full_clip_file_path = _save_video(images_clip, audio_clip, cache_clip_prefix, fps, crf,
                                                                       bit_depth, color_space, chroma_subsampling, saved_metadata)
             clip_file_list.append(f"file \'{full_clip_file_path}\'")
-            pbar.update(min(video_frame_flag, video_frames) - video_frame_index)
+            pbar.update(1)
         # 合并
+        step_count += 1
+        print(f"@_av_stream_decode_and_save() <concat> <{step_count} / {total_count}> video_frame_index: {video_frames}")
         complete_audio = _vae_decode_audio(audio_vae, audio_samples, audio_sample_rate)
         str_clip_file_list = "\n".join(clip_file_list)
         cache_clip_file_list_full_path = _save_string(str_clip_file_list, cache_clip_file_list_prefix)
         _concat_clip_video(cache_clip_file_list_full_path, full_file_path, complete_audio)
-        pbar.update(10)
+        pbar.update(1)
 
     return output_file_name, full_file_path
+
+def _preview_video_result(file_name):
+    video_path = folder_paths.get_annotated_filepath(file_name)
+    video = InputImpl.VideoFromFile(video_path)
+
+    folder_type = io.FolderType.input
+    if file_name.endswith("[output]"):
+        folder_type = io.FolderType.output
+    elif file_name.endswith("[input]"):
+        folder_type = io.FolderType.input
+    elif file_name.endswith("[temp]"):
+        folder_type = io.FolderType.temp
+    name, _ = folder_paths.annotated_filepath(file_name)
+    subfolder, _, filename = name.replace("\\", "/").rpartition("/")
+    result = ui.SavedResult(filename, subfolder, folder_type)
+    return video, result
+
 
 class BZ_H3AV_StreamDecodeAndSave(io.ComfyNode):
     @classmethod
@@ -329,6 +351,7 @@ class BZ_H3AV_StreamDecodeAndSave(io.ComfyNode):
             ],
             hidden=[io.Hidden.prompt, io.Hidden.extra_pnginfo],
             outputs=[
+                io.Video.Output("video"),
                 io.String.Output("output_file_name", tooltip = "The file name of the decoded video in the output directory."),
                 io.String.Output("full_file_path", tooltip = "The full path of the decoded video file."),
             ],
@@ -356,7 +379,8 @@ class BZ_H3AV_StreamDecodeAndSave(io.ComfyNode):
         output_file_name, full_file_path = _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
                                                 img_window_frame, img_overlay_frame, fps, crf,
                                                 bit_depth, color_space, chroma_subsampling, saved_metadata)
-        return io.NodeOutput(output_file_name, full_file_path)
+        video, result = _preview_video_result(output_file_name)
+        return io.NodeOutput(video, output_file_name, full_file_path, ui=ui.PreviewVideo([result]))
 
 
 NODE_CLASS_MAPPINGS = {
