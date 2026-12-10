@@ -66,7 +66,7 @@ This node pack provides nodes dedicated to H3.
 - **BZ_LoadH3AVLatentPath**
   - Loads an AV Latent file from the input, output, and temp directories.
   - Node parameters:
-    - av_latent: Path to the AV Latent file. A filename suffix of [output] means the file is in the output directory, [temp] means it is in the temp directory, and [input] means it is in the input directory; otherwise, the file is treated as being in the input directory.
+    - av_latent: Path to the AV Latent file. A filename followed by [output] means the file is in the output directory, [temp] means it is in the temp directory, and [input] means it is in the input directory; otherwise, the file is treated as being in the input directory.
 
 - **BZ_H3AV_StreamDecodeAndSave**
   - Stream-decodes an AV Latent to video: decodes in segments and saves them to disk, then merges the segment videos into one video file using ffmpeg.
@@ -82,3 +82,8 @@ This node pack provides nodes dedicated to H3.
     - bit_depth: Video bit depth. 8 for sRGB, 10 for HDR.
     - color_space: Video color space ("sRGB", "HDR", "HDR PQ").
     - chroma_subsampling: Video chroma subsampling ("444", "422", "420").
+
+- **BZ_LoadVideoPath**
+  - Loads a video file from the input, output, and temp directories.
+  - Node parameters:
+    - file_name: Path to the video file. A filename followed by [output] means the file is in the output directory, [temp] means it is in the temp directory, and [input] means it is in the input directory; otherwise, the file is treated as being in the input directory.

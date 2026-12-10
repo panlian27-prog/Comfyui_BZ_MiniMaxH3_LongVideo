@@ -65,7 +65,7 @@ def _save_av_latent(av_latent, filename_prefix="ComfyUI", prompt=None, extra_png
         "type": "output",
     }]
 
-    file_path = os.path.join(full_output_folder, file_name)
+    full_file_path = os.path.abspath(os.path.join(full_output_folder, file_name))
 
     tensors = _members(av_latent["samples"])
     output = {
@@ -76,8 +76,8 @@ def _save_av_latent(av_latent, filename_prefix="ComfyUI", prompt=None, extra_png
     for index, tensor in enumerate(tensors):
         output[f"latent_tensor_{index}"] = tensor.detach().contiguous()
 
-    comfy.utils.save_torch_file(output, file_path, metadata=metadata)
-    return av_latent, results, output_file_name, file_path
+    comfy.utils.save_torch_file(output, full_file_path, metadata=metadata)
+    return av_latent, results, output_file_name, full_file_path
 
 def _load_av_latent(av_latent_path):
     av_latent_path = folder_paths.get_annotated_filepath(av_latent_path)
@@ -122,8 +122,8 @@ class BZ_SaveH3AVLatent:
                 },
                 "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO"},
         }
-    RETURN_TYPES = ("LATENT", "STRING")
-    RETURN_NAMES = ("av_latent", "file_name")
+    RETURN_TYPES = ("LATENT", "STRING", "STRING")
+    RETURN_NAMES = ("av_latent", "output_file_name", "full_file_path")
     FUNCTION = "save"
 
     OUTPUT_NODE = True
@@ -131,8 +131,8 @@ class BZ_SaveH3AVLatent:
     CATEGORY = "BZ_H3LongVideo/H3Latent"
 
     def save(self, av_latent, filename_prefix="ComfyUI", prompt=None, extra_pnginfo=None):
-        _, results, file_name, full_file_path = _save_av_latent(av_latent, filename_prefix, prompt, extra_pnginfo)
-        return { "ui": { "latents": results }, "result": (av_latent, file_name) }
+        _, results, output_file_name, full_file_path = _save_av_latent(av_latent, filename_prefix, prompt, extra_pnginfo)
+        return { "ui": { "latents": results }, "result": (av_latent, output_file_name, full_file_path) }
 
 class BZ_LoadH3AVLatent:
     SEARCH_ALIASES = ["import av latent", "open av latent", "load av latent"]
@@ -210,7 +210,8 @@ class BZ_LoadH3AVLatentPath:
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "av_latent": ("STRING", {"multiline": False, "default": "latents/ComfyUI_00001_.avlatent [output]", "tooltip": "Path to the AV latent file. Use [output] to indicate that the file is in the output directory, [temp] to indicate that the file is in the temporary directory, [input] to indicate that the file is in the input directory, otherwise it indicates that the file is in the input directory."}),
+                "av_latent": ("STRING", {"multiline": False, "default": "latents/ComfyUI_00001_.avlatent [output]",
+                                         "tooltip": "Path to the AV latent file. A filename followed by [output] means the file is in the output directory, [temp] means it is in the temp directory, and [input] means it is in the input directory; otherwise, the file is treated as being in the input directory."}),
                 #"av_latent": ("STRING", {"placeholder": "ComfyUI_00001_.avlatent"}),
                 },
             }

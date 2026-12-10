@@ -7,8 +7,8 @@ import numpy as np
 import torch
 
 #import comfy.nested_tensor
-#import comfy.utils
-#from typing import Optional
+from comfy.utils import ProgressBar
+from typing import Optional
 import folder_paths
 from fractions import Fraction
 from comfy_api.latest import ComfyExtension, io, ui, Input, InputImpl, Types
@@ -235,6 +235,7 @@ def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
         os.makedirs(full_clip_dir_path, exist_ok=True)
         print(f"@_av_stream_decode_and_save() makedirs: {full_clip_dir_path}")
         # 分段解码并存盘，最后合并
+        pbar = ProgressBar(video_frames + 10)
         video_frame_flag = 0
         images_overlay = None
         clip_file_list = []
@@ -274,11 +275,13 @@ def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
             output_clip_file_name, full_clip_file_path = _save_video(images_clip, audio_clip, cache_clip_prefix, fps, crf,
                                                                       bit_depth, color_space, chroma_subsampling, saved_metadata)
             clip_file_list.append(f"file \'{full_clip_file_path}\'")
+            pbar.update(min(video_frame_flag, video_frames) - video_frame_index)
         # 合并
         complete_audio = _vae_decode_audio(audio_vae, audio_samples, audio_sample_rate)
         str_clip_file_list = "\n".join(clip_file_list)
         cache_clip_file_list_full_path = _save_string(str_clip_file_list, cache_clip_file_list_prefix)
         _concat_clip_video(cache_clip_file_list_full_path, full_file_path, complete_audio)
+        pbar.update(10)
 
     return output_file_name, full_file_path
 
@@ -326,7 +329,7 @@ class BZ_H3AV_StreamDecodeAndSave(io.ComfyNode):
             ],
             hidden=[io.Hidden.prompt, io.Hidden.extra_pnginfo],
             outputs=[
-                io.String.Output("file_name", tooltip = "The file name of the decoded video."),
+                io.String.Output("output_file_name", tooltip = "The file name of the decoded video in the output directory."),
                 io.String.Output("full_file_path", tooltip = "The full path of the decoded video file."),
             ],
         )
