@@ -4,7 +4,8 @@ import hashlib
 import folder_paths
 from comfy.cli_args import args
 
-from ..utils.latent_utils import _AVLatent_Extensions, _SaveAVLatent, _LoadAVLatent
+from ..utils.define_utils import _AVLatent_Extensions
+from ..utils.latent_utils import _SaveAVLatent, _LoadAVLatent
 
 def _hash_file(path: str) -> str:
     digest = hashlib.sha256()

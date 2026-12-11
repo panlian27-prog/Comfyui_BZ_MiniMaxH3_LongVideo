@@ -1,106 +1,22 @@
 import os
-import json
-import subprocess
-import tempfile
 import math
-import shutil
 import torch
 
 #from typing import Optional
 #import comfy.nested_tensor
 from comfy.utils import ProgressBar
 import folder_paths
-from fractions import Fraction
 from comfy_api.latest import ComfyExtension, io, ui, Input, InputImpl, Types
 from comfy.cli_args import args
-from ..utils.latent_utils import _VIDEO_FPS, _AUDIO_HZ, _GetVideoSamplesSizeAndCount, _GetAudioSamplesSizeAndCount
 
-_Video_Format_Name = "mp4"
-_Video_Codec_Name = "h264"
+from ..utils.define_utils import _VIDEO_FPS, _AUDIO_HZ, _Video_Format_Name, _Video_Codec_Name
+from ..utils.latent_utils import _GetVideoSamplesSizeAndCount, _GetAudioSamplesSizeAndCount
+from ..utils.string_utils import _SaveString
+from ..utils.ffmpeg_utils import _ConcatVideo
+from ..utils.audio_utils import _TrimAudioDuration
+from ..utils.video_utils import _SaveVideo, _PreviewVideoResult
+from ..utils.vae_decode_utils import _VaeDecodeVideo, _VaeDecodeAudio, _VaeDecodeAV
 
-def ffmpeg_exe():
-    ff = shutil.which("ffmpeg")
-    if ff:
-        print(ff)
-        return ff
-    import imageio_ffmpeg
-    ff = imageio_ffmpeg.get_ffmpeg_exe()
-    print(ff)
-    return ff
-
-def _concat_clip_video(cache_clip_file_list_full_path, full_file_path, complete_audio = None):
-    proc = None
-    audio_temp_path = None
-    try:
-        cmd = [ffmpeg_exe(), "-f", "concat", "-safe", "0", "-i", cache_clip_file_list_full_path]
-        if complete_audio is not None:
-            #cmd.extend(["-i", complete_audio_file, "-c:v", "copy", "-c:a", "aac", "-map", "0:v:0", "-map", "1:a:0", "-shortest"])
-            wf = complete_audio["waveform"][0].float().cpu()                      # [C, N]
-            fd, audio_temp_path = tempfile.mkstemp(suffix=".f32")
-            with os.fdopen(fd, "wb") as f:
-                f.write(wf.t().contiguous().numpy().tobytes())
-            cmd.extend(["-f", "f32le", "-ar", str(complete_audio["sample_rate"]), "-ac", str(wf.shape[0]), "-i", audio_temp_path,
-                        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-map", "0:v:0", "-map", "1:a:0", "-shortest"])
-        else:
-            cmd.extend(["-c", "copy"])
-        cmd.extend(["-y", full_file_path])
-        print(f"@_concat_clip_video() ffmpeg command: {" ".join(cmd)}")
-
-        proc = subprocess.run(cmd, stderr=subprocess.PIPE, stdout=subprocess.PIPE, encoding='utf-8')
-        if proc.returncode != 0:
-            print(f"Error: {proc.stderr}")
-            raise ValueError(f"Error: {proc.stderr}")
-        else:
-            print(proc.stdout)
-    except Exception as e:
-        print(f"Error: {e}")
-        raise ValueError(f"Error: {e}")
-    finally:
-        #if proc:
-        #    proc.kill()
-        if audio_temp_path:
-            os.remove(audio_temp_path)
-
-def _save_string(string, filename_prefix="text", file_extension=".txt"):
-    output_dir = os.path.abspath(folder_paths.get_output_directory())
-    full_output_folder, filename, counter, subfolder, filename_prefix = folder_paths.get_save_image_path(filename_prefix, output_dir)
-    file = f"{filename}_{counter}_{file_extension}"
-    full_file_path = os.path.abspath(os.path.join(full_output_folder, file))
-    if os.path.commonpath((output_dir, full_file_path)) != output_dir:
-        raise ValueError(f"Refuse to write file outside of output directory: {full_file_path}")
-    while os.path.exists(full_file_path):
-        counter += 1
-        file = f"{filename}_{counter}_{file_extension}"
-        full_file_path = os.path.abspath(os.path.join(full_output_folder, file))
-    parent_dir = os.path.abspath(os.path.dirname(full_file_path))
-    os.makedirs(parent_dir, exist_ok=True)
-    
-    with open(full_file_path, 'w', encoding="utf-8") as f:
-        f.write(string)
-    return full_file_path
-
-def _TrimAudioDuration(audio, start_index, duration):
-    if audio is None:
-        return None
-    waveform = audio["waveform"]
-    sample_rate = audio["sample_rate"]
-    audio_length = waveform.shape[-1]
-    if audio_length == 0:
-        return audio
-
-    if start_index < 0:
-        start_frame = audio_length + int(round(start_index * sample_rate))
-    else:
-        start_frame = int(round(start_index * sample_rate))
-    start_frame = max(0, min(start_frame, audio_length))
-
-    end_frame = start_frame + int(round(duration * sample_rate))
-    end_frame = max(0, min(end_frame, audio_length))
-
-    if start_frame >= end_frame:
-        raise ValueError("TrimAudioDuration: Start time must be less than end time and be within the audio length.")
-
-    return {"waveform": waveform[..., start_frame:end_frame], "sample_rate": int(sample_rate)}
 
 def _inner_samples_cut(samples, dim, index, amount):
     if "x" in dim:
@@ -121,58 +37,6 @@ def _inner_samples_cut(samples, dim, index, amount):
 
     samples_out = torch.narrow(samples, dim, index, amount)
     return samples_out
-
-def _save_video(images, audio, filename_prefix, fps, crf, bit_depth, color_space, chroma_subsampling, saved_metadata = None):
-    extension = Types.VideoContainer.get_extension(_Video_Format_Name)
-    format=Types.VideoContainer(_Video_Format_Name)
-    codec=Types.VideoCodec(_Video_Codec_Name)
-    video = InputImpl.VideoFromComponents(
-        Types.VideoComponents(images=images, audio=audio, frame_rate=Fraction(fps)),
-        bit_depth=bit_depth,
-        color_space=color_space,
-        chroma_subsampling=chroma_subsampling,
-    )
-    #video = InputImpl.VideoFromList([video], codec)
-    width, height = video.get_dimensions()
-    full_output_folder, filename, counter, subfolder, filename_prefix = folder_paths.get_save_image_path(filename_prefix, folder_paths.get_output_directory(), width, height)
-    file = f"{filename}_{counter:05}_.{extension}"
-    output_file_name = f"{filename_prefix}_{counter:05}_.{extension} [output]"
-    full_file_path = os.path.abspath(os.path.join(full_output_folder, file))
-    video.save_to(
-        full_file_path,
-        format=format,
-        codec=codec,
-        metadata=saved_metadata,
-        crf=crf,
-    )
-    return output_file_name, full_file_path
-    # return io.NodeOutput(video, ui=ui.PreviewVideo([ui.SavedResult(file, subfolder, io.FolderType.output)]))
-
-def _vae_decode_video(vae, samples):
-    if samples is None or vae is None:
-        return None
-    
-    images = vae.decode(samples)
-    if len(images.shape) == 5: #Combine batches
-        images = images.reshape(-1, images.shape[-3], images.shape[-2], images.shape[-1])
-    return images
-
-def _vae_decode_audio(vae, samples, audio_sample_rate = 44100):
-    if samples is None or vae is None:
-        return None
-    
-    audio = vae.decode(samples).movedim(-1, 1)
-    std = torch.std(audio, dim=[1, 2], keepdim=True) * 5.0
-    std[std < 1.0] = 1.0
-    audio /= std
-
-    return {"waveform": audio, "sample_rate": int(audio_sample_rate)}
-
-def _av_clip_decode(video_vae, audio_vae, video_samples, audio_samples, audio_sample_rate = 44100):
-    images = _vae_decode_video(video_vae, video_samples)
-    audio = _vae_decode_audio(audio_vae, audio_samples, audio_sample_rate)
-    return images, audio
-
 
 def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
                                img_window_frame, img_overlay_frame, fps, crf,
@@ -211,8 +75,8 @@ def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
         audio_samples = None
 
     if img_window_frame <= img_overlay_frame or video_window_frame >= video_frames:
-        images, audio = _av_clip_decode(video_vae, audio_vae, video_samples, audio_samples, audio_sample_rate)
-        output_file_name, full_file_path = _save_video(images, audio, filename_prefix, fps, crf, bit_depth, color_space, chroma_subsampling, saved_metadata)
+        images, audio = _VaeDecodeAV(video_vae, audio_vae, video_samples, audio_samples, audio_sample_rate)
+        output_file_name, full_file_path = _SaveVideo(images, audio, filename_prefix, fps, crf, bit_depth, color_space, chroma_subsampling, saved_metadata)
     else:
         output_dir = os.path.abspath(folder_paths.get_output_directory())
         full_output_folder, filename, counter, subfolder, filename_prefix = folder_paths.get_save_image_path(filename_prefix, output_dir)
@@ -252,7 +116,7 @@ def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
             audio_clip_samples = None
             if audio_samples is not None and audio_vae is not None:
                 audio_clip_samples = _inner_samples_cut(audio_samples, "x", audio_frame_index, audio_window_frame)
-            images, audio = _av_clip_decode(video_vae, audio_vae, video_clip_samples, audio_clip_samples, audio_sample_rate)
+            images, audio = _VaeDecodeAV(video_vae, audio_vae, video_clip_samples, audio_clip_samples, audio_sample_rate)
             head_images_overlay_count = 0
             if images_overlay is not None:
                 head_images_overlay_count = images_overlay.shape[0]
@@ -270,36 +134,20 @@ def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
                 images_overlay = None
             audio_clip = _TrimAudioDuration(audio, audio_start_time - (audio_frame_index / _AUDIO_HZ), audio_window_duration)
             
-            output_clip_file_name, full_clip_file_path = _save_video(images_clip, audio_clip, cache_clip_prefix, fps, crf,
+            output_clip_file_name, full_clip_file_path = _SaveVideo(images_clip, audio_clip, cache_clip_prefix, fps, crf,
                                                                       bit_depth, color_space, chroma_subsampling, saved_metadata)
             clip_file_list.append(f"file \'{full_clip_file_path}\'")
             pbar.update(1)
         # 合并
         step_count += 1
         print(f"@_av_stream_decode_and_save() <concat> <{step_count} / {total_count}> video_frame_index: {video_frames}")
-        complete_audio = _vae_decode_audio(audio_vae, audio_samples, audio_sample_rate)
+        complete_audio = _VaeDecodeAudio(audio_vae, audio_samples, audio_sample_rate)
         str_clip_file_list = "\n".join(clip_file_list)
-        cache_clip_file_list_full_path = _save_string(str_clip_file_list, cache_clip_file_list_prefix)
-        _concat_clip_video(cache_clip_file_list_full_path, full_file_path, complete_audio)
+        cache_clip_file_list_full_path = _SaveString(str_clip_file_list, cache_clip_file_list_prefix)
+        _ConcatVideo(cache_clip_file_list_full_path, full_file_path, complete_audio)
         pbar.update(1)
 
     return output_file_name, full_file_path
-
-def _preview_video_result(file_name):
-    video_path = folder_paths.get_annotated_filepath(file_name)
-    video = InputImpl.VideoFromFile(video_path)
-
-    folder_type = io.FolderType.input
-    if file_name.endswith("[output]"):
-        folder_type = io.FolderType.output
-    elif file_name.endswith("[input]"):
-        folder_type = io.FolderType.input
-    elif file_name.endswith("[temp]"):
-        folder_type = io.FolderType.temp
-    name, _ = folder_paths.annotated_filepath(file_name)
-    subfolder, _, filename = name.replace("\\", "/").rpartition("/")
-    result = ui.SavedResult(filename, subfolder, folder_type)
-    return video, result
 
 
 class BZ_H3AV_StreamDecodeAndSave(io.ComfyNode):
@@ -374,7 +222,7 @@ class BZ_H3AV_StreamDecodeAndSave(io.ComfyNode):
         output_file_name, full_file_path = _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
                                                 img_window_frame, img_overlay_frame, fps, crf,
                                                 bit_depth, color_space, chroma_subsampling, saved_metadata)
-        video, result = _preview_video_result(output_file_name)
+        video, result = _PreviewVideoResult(output_file_name)
         return io.NodeOutput(video, output_file_name, full_file_path, ui=ui.PreviewVideo([result]))
 
 

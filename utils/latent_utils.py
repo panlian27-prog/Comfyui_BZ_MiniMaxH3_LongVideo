@@ -6,13 +6,7 @@ import safetensors.torch
 import comfy.nested_tensor
 import folder_paths
 
-_AVLatent_Extensions = ".avlatent"
-_AVLatent_Format_Version = 1
-
-_FRAME_PER_TOKEN = (1, 4, 4, 4, 4)
-# H3's native rate; audio latents run at 40 Hz, hence FRAME_RESCALE 5/3
-_VIDEO_FPS = 24
-_AUDIO_HZ = 40.0
+from .define_utils import _AVLatent_Extensions, _AVLatent_Format_Version, _VIDEO_FPS, _AUDIO_HZ
 
 
 def _GetVideoSamplesSizeAndCount(samples):
