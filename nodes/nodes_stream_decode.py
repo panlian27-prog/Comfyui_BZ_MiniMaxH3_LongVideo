@@ -1,24 +1,19 @@
 import os
+import json
 import subprocess
 import tempfile
 import math
 import shutil
-import numpy as np
 import torch
 
+#from typing import Optional
 #import comfy.nested_tensor
 from comfy.utils import ProgressBar
-from typing import Optional
 import folder_paths
 from fractions import Fraction
 from comfy_api.latest import ComfyExtension, io, ui, Input, InputImpl, Types
 from comfy.cli_args import args
-from .nodes_latent import _GetVideoLatentSizeAndCount, _GetAudioLatentSizeAndCount
-
-_FRAME_PER_TOKEN = (1, 4, 4, 4, 4)
-# H3's native rate; audio latents run at 40 Hz, hence FRAME_RESCALE 5/3
-_VIDEO_FPS = 24.0
-_AUDIO_HZ = 40.0
+from ..utils.latent_utils import _VIDEO_FPS, _AUDIO_HZ, _GetVideoSamplesSizeAndCount, _GetAudioSamplesSizeAndCount
 
 _Video_Format_Name = "mp4"
 _Video_Codec_Name = "h264"
@@ -210,8 +205,8 @@ def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
     else:
         video_samples = av_samples
         audio_samples = None
-    _, _, video_frames, _, _ = _GetVideoLatentSizeAndCount(video_samples)
-    _, _, _, audio_frames = _GetAudioLatentSizeAndCount(audio_samples)
+    _, _, video_frames, _, _ = _GetVideoSamplesSizeAndCount(video_samples)
+    _, _, _, audio_frames = _GetAudioSamplesSizeAndCount(audio_samples)
     if audio_frames <= 0:
         audio_samples = None
 

@@ -1,15 +1,21 @@
-import torch
+import os
 import math
-import nodes
-import comfy.utils
-from comfy_api.latest import ComfyExtension, io
+from typing import Any
+import torch
+import safetensors.torch
+import comfy.nested_tensor
+import folder_paths
+
+_AVLatent_Extensions = ".avlatent"
+_AVLatent_Format_Version = 1
 
 _FRAME_PER_TOKEN = (1, 4, 4, 4, 4)
 # H3's native rate; audio latents run at 40 Hz, hence FRAME_RESCALE 5/3
 _VIDEO_FPS = 24
 _AUDIO_HZ = 40.0
 
-def _GetVideoLatentSizeAndCount(samples):
+
+def _GetVideoSamplesSizeAndCount(samples):
     if samples.ndim == 5:
         batch_size, channels, frames, height, width = samples.shape
     else:
@@ -18,7 +24,7 @@ def _GetVideoLatentSizeAndCount(samples):
 
     return batch_size, channels, frames, height, width
 
-def _GetAudioLatentSizeAndCount(samples):
+def _GetAudioSamplesSizeAndCount(samples):
     if samples.ndim == 4:
         batch_size, latent_channels, audio_channels, length = samples.shape
     else:
@@ -27,12 +33,18 @@ def _GetAudioLatentSizeAndCount(samples):
 
     return batch_size, latent_channels, audio_channels, length
 
-def _AVLatentInfo(av_latent):    
+def _GetVideoLatentSizeAndCount(latent):
+    return _GetVideoSamplesSizeAndCount(latent["samples"])
+
+def _GetAudioLatentSizeAndCount(latent):
+    return _GetAudioSamplesSizeAndCount(latent["samples"])
+
+def _GetAVLatentInfo(av_latent):    
     latents = av_latent["samples"].unbind()
     video_samples = latents[0]
     audio_samples = latents[-1]
-    video_batch_size, video_channels, video_frames, video_height, video_width = _GetVideoLatentSizeAndCount(video_samples)
-    audio_batch_size, audio_latent_channels, audio_channels, audio_length = _GetAudioLatentSizeAndCount(audio_samples)
+    video_batch_size, video_channels, video_frames, video_height, video_width = _GetVideoSamplesSizeAndCount(video_samples)
+    audio_batch_size, audio_latent_channels, audio_channels, audio_length = _GetAudioSamplesSizeAndCount(audio_samples)
     
     masks = av_latent.get("noise_mask", None)
     if masks is None:
@@ -44,45 +56,108 @@ def _AVLatentInfo(av_latent):
 
     masks = masks.unbind()
     video_noise_mask = masks[0]
-    audio_noise_mask = masks[1]
+    audio_noise_mask = masks[-1]
     return av_latent, video_batch_size, video_channels, video_frames, video_width, video_height, audio_batch_size, audio_latent_channels, audio_channels, audio_length, video_noise_mask, audio_noise_mask
 
-def _AVLatent_Fit_Audio_by_Length(audio_samples, length, dim):
+def _is_nested_tensor(samples: Any) -> bool:
+    return isinstance(samples, comfy.nested_tensor.NestedTensor) or getattr(samples, "is_nested", False)
+
+def _samples_members(samples: Any) -> list[torch.Tensor]:
+    tensors = None
+    if _is_nested_tensor(samples):
+        tensors = list(samples.unbind())
+    elif isinstance(samples, torch.Tensor):
+        tensors = [samples]
+    else:
+        raise TypeError(f'LATENT "samples" must be a torch.Tensor or NestedTensor, got {type(samples).__name__}')
+
+    if tensors is None or len(tensors) == 0:
+        raise ValueError("Cannot save an empty NestedTensor latent")
+    for index, tensor in enumerate(tensors):
+        if not isinstance(tensor, torch.Tensor):
+            raise TypeError(f"NestedTensor index {index} is {type(tensor).__name__}, expected torch.Tensor")
+    return tensors
+
+def _SaveAVLatent(av_latent, filename_prefix="latents/ComfyUI", metadata = None):
+    full_output_folder, filename, counter, subfolder, filename_prefix = folder_paths.get_save_image_path(filename_prefix, folder_paths.get_output_directory())
+    file_name = f"{filename}_{counter:05}_{_AVLatent_Extensions}"
+    output_file_name = f"{filename_prefix}_{counter:05}_{_AVLatent_Extensions} [output]"
+    full_file_path = os.path.abspath(os.path.join(full_output_folder, file_name))
+
+    results = [{
+        "filename": file_name,
+        "subfolder": subfolder,
+        "type": "output",
+    }]
+
+    tensors = _samples_members(av_latent["samples"])
+    output = {
+        "latent_format_version_0": torch.tensor([]),
+        "format_version": torch.tensor([_AVLatent_Format_Version], dtype=torch.int32),
+        "tensor_count": torch.tensor([len(tensors)], dtype=torch.int32),
+    }
+    for index, tensor in enumerate(tensors):
+        output[f"latent_tensor_{index}"] = tensor.detach().contiguous()
+
+    comfy.utils.save_torch_file(output, full_file_path, metadata=metadata)
+    return av_latent, results, output_file_name, full_file_path
+
+def _LoadAVLatent(file_name):
+    av_latent_path = folder_paths.get_annotated_filepath(file_name)
+    if av_latent_path is None or not isinstance(av_latent_path, str) or not av_latent_path.endswith(_AVLatent_Extensions) or not os.path.isfile(av_latent_path):
+        raise Exception("av_latent is not a valid path: " + av_latent_path)
+    latent = safetensors.torch.load_file(av_latent_path, device="cpu")
+    
+    multiplier = 1.0
+    if "latent_format_version_0" not in latent:
+        multiplier = 1.0 / 0.18215
+
+    if "tensor_count" not in latent:
+        raise ValueError("Not a AV latent file: missing tensor_count")
+    count = int(latent["tensor_count"].item())
+    if count < 1:
+        raise ValueError(f"Invalid AV latent tensor_count: {count}")
+
+    tensors = []
+    for index in range(count):
+        key = f"latent_tensor_{index}"
+        if key not in latent:
+            raise ValueError(f"Invalid AV latent file: missing {key}")
+        tensors.append(latent[key].float() * multiplier)
+
+    samples = tensors[0] if count == 1 else comfy.nested_tensor.NestedTensor(tensors)
+    return samples
+
+def _Fit_Audio_Samples_By_Length(audio_samples, length, dim, noise_mask = None):
+    if noise_mask is not None:  # masks carry their own shape until sampling resizes them
+        noise_mask = comfy.utils.reshape_mask(noise_mask, audio_samples.shape)
+
     if audio_samples.shape[dim] > length:
         audio_samples = audio_samples.narrow(dim, 0, length)
+        if noise_mask is not None:
+            noise_mask = noise_mask.narrow(dim, 0, length)
     else:
         pad = torch.zeros_like(audio_samples.narrow(dim, 0, 1)).repeat(
             [length - audio_samples.shape[dim] if i == dim else 1 for i in range(audio_samples.ndim)])
         audio_samples = torch.cat([audio_samples, pad], dim=dim)
-    return audio_samples
+        if noise_mask is not None:
+            noise_mask = torch.cat([noise_mask, torch.ones_like(pad)], dim=dim)
+    return audio_samples, noise_mask
 
-def _AVLatent_Fit_Audio(reference, audio, noise_mask):
+def _Fit_Audio_Samples_By_Reference(ref_audio_samples, audio_samples, noise_mask):
     """Trim or zero-pad the audio stream to the length of the one it replaces.
 
     The padded tail is left unmasked so the model generates it, which is what a
     clip shorter than the video should do.
     """
-    dims = [i for i in range(reference.ndim) if reference.shape[i] != audio.shape[i]]
+    dims = [i for i in range(ref_audio_samples.ndim) if ref_audio_samples.shape[i] != audio_samples.shape[i]]
     if len(dims) == 0:
-        return audio, noise_mask
+        return audio_samples, noise_mask
     if len(dims) > 1 or dims[0] < 2:
-        raise ValueError("audio latent {} cannot be fitted to {}".format(tuple(audio.shape), tuple(reference.shape)))
+        raise ValueError("audio samples {} cannot be fitted to {}".format(tuple(audio_samples.shape), tuple(ref_audio_samples.shape)))
 
-    dim, length = dims[0], reference.shape[dims[0]]
-    if noise_mask is not None:  # masks carry their own shape until sampling resizes them
-        noise_mask = comfy.utils.reshape_mask(noise_mask, audio.shape)
-
-    if audio.shape[dim] > length:
-        audio = audio.narrow(dim, 0, length)
-        if noise_mask is not None:
-            noise_mask = noise_mask.narrow(dim, 0, length)
-    else:
-        pad = torch.zeros_like(audio.narrow(dim, 0, 1)).repeat(
-            [length - audio.shape[dim] if i == dim else 1 for i in range(audio.ndim)])
-        audio = torch.cat([audio, pad], dim=dim)
-        if noise_mask is not None:
-            noise_mask = torch.cat([noise_mask, torch.ones_like(pad)], dim=dim)
-    return audio, noise_mask
+    dim, length = dims[0], ref_audio_samples.shape[dims[0]]
+    return _Fit_Audio_Samples_By_Length(audio_samples, length, dim, noise_mask)
 
 def _AVLatentCombine(video_latent, audio_latent):
     output = {}
@@ -98,7 +173,7 @@ def _AVLatentCombine(video_latent, audio_latent):
         video_samples = streams[0]
         if video_noise_mask is not None:
             video_noise_mask = video_noise_mask.unbind()[0]
-        audio_samples, audio_noise_mask = _AVLatent_Fit_Audio(streams[1], audio_samples, audio_noise_mask)
+        audio_samples, audio_noise_mask = _Fit_Audio_Samples_By_Reference(streams[-1], audio_samples, audio_noise_mask)
 
     if video_noise_mask is not None or audio_noise_mask is not None:
         if video_noise_mask is None:
@@ -116,13 +191,13 @@ def _AVLatentSeparate(av_latent):
     video_latent = av_latent.copy()
     video_latent["samples"] = latents[0]
     audio_latent = av_latent.copy()
-    audio_latent["samples"] = latents[1]
+    audio_latent["samples"] = latents[-1]
     if "noise_mask" in av_latent:
         masks = av_latent["noise_mask"]
         if masks is not None:
             masks = masks.unbind()
             video_latent["noise_mask"] = masks[0]
-            audio_latent["noise_mask"] = masks[1]
+            audio_latent["noise_mask"] = masks[-1]
     return video_latent, audio_latent
 
 def _reshape_latent_to(target_shape, latent, repeat_batch=True):
@@ -297,7 +372,7 @@ def _AVLatentPinnedContext(av_latent, av_latent_prev, audio_latent_locked, img_o
         audio_samples = torch.cat((audio_latent_prev_tail["samples"], audio_latent_tail["samples"]), dim=-1)
     else:
         audio_samples = audio_latent_locked["samples"]
-    audio_samples = _AVLatent_Fit_Audio_by_Length(audio_samples, audio_samples_frames, audio_samples.ndim - 1)
+    audio_samples, _ = _Fit_Audio_Samples_By_Length(audio_samples, audio_samples_frames, audio_samples.ndim - 1)
     audio_noise_mask = torch.ones_like(audio_samples[:, :1, :1, :], dtype=torch.float32)
     if audio_latent_locked is None:
         audio_noise_mask[..., :latent_audio_overlay] = overlay_audio_mask_noise
@@ -312,130 +387,3 @@ def _AVLatentPinnedContext(av_latent, av_latent_prev, audio_latent_locked, img_o
 
     return av_latent_out, img_overlay, img_geiru_drop, overlay_video_mask_noise, overlay_audio_mask_noise
 
-
-class BZ_H3AVLatentInfo(io.ComfyNode):
-    @classmethod
-    def define_schema(cls):
-        return io.Schema(
-            node_id="BZ_H3AVLatentInfo",
-            display_name = "BZ_H3AVLatentInfo",
-            description = "Get minimax h3 av latent info",
-            search_aliases=["get latent info", "get latent size and count"],
-            category="BZ_H3LongVideo/H3Latent",
-            inputs=[
-                io.Latent.Input("av_latent", tooltip="AV latent to get info from"),
-            ],
-            outputs=[
-                io.Latent.Output(display_name="av_latent"),
-                io.Int.Output(display_name="video_batch_size"),
-                io.Int.Output(display_name="video_channels"),
-                io.Int.Output(display_name="video_frames"),
-                io.Int.Output(display_name="video_width"),
-                io.Int.Output(display_name="video_height"),
-                io.Int.Output(display_name="audio_batch_size"),
-                io.Int.Output(display_name="audio_latent_channels"),
-                io.Int.Output(display_name="audio_channels"),
-                io.Int.Output(display_name="audio_length"),
-                io.Mask.Output(display_name="video_noise_mask"),
-                io.Mask.Output(display_name="audio_noise_mask"),
-            ],
-        )
-
-    @classmethod
-    def execute(cls, av_latent) -> io.NodeOutput:
-        av_latent, video_batch_size, video_channels, video_frames, video_width, video_height, audio_batch_size, audio_latent_channels, audio_channels, audio_length, video_noise_mask, audio_noise_mask = _AVLatentInfo(av_latent)
-        return io.NodeOutput(av_latent, video_batch_size, video_channels, video_frames, video_width, video_height, audio_batch_size, audio_latent_channels, audio_channels, audio_length, video_noise_mask, audio_noise_mask)
-
-class BZ_H3AVLatentSlice(io.ComfyNode):
-    @classmethod
-    def define_schema(cls):
-        return io.Schema(
-            node_id="BZ_H3AVLatentSlice",
-            search_aliases=["crop latent", "slice latent", "extract region"],
-            category="BZ_H3LongVideo/H3Latent",
-            inputs=[
-                io.Latent.Input("av_latent"),
-                io.Int.Input("index", default=0, min=-nodes.MAX_RESOLUTION, max=nodes.MAX_RESOLUTION, step=1, tooltip="Frame index of the AV Latent. The AV Latent is split into two slices ([0, index-1] and [index - overlay, end])."),
-                io.Int.Input("overlay", default=7, min=0, max=nodes.MAX_RESOLUTION, step=1, tooltip="Number of frames to overlay between the two slices. Defaults to 7 (equivalent to 22 image frames)."),
-            ],
-            outputs=[
-                io.Latent.Output(display_name="head_av_latent"),
-                io.Latent.Output(display_name="tail_av_latent"),
-                io.Int.Output(display_name="index"),
-                io.Int.Output(display_name="overlay"),
-            ],
-        )
-
-    @classmethod
-    def execute(cls, av_latent, index, overlay) -> io.NodeOutput:
-        head_out, tail_out, video_index, video_overlay, _, _, _, _ = _AVLatentSlice(av_latent, index, overlay)        
-        return io.NodeOutput(head_out, tail_out, video_index, video_overlay)
-
-class BZ_H3AVLatentConcat(io.ComfyNode):
-    @classmethod
-    def define_schema(cls):
-        return io.Schema(
-            node_id="BZ_H3AVLatentConcat",
-            search_aliases=["join latents", "stitch latents"],
-            category="BZ_H3LongVideo/H3Latent",
-            inputs=[
-                io.Latent.Input("av_latent_prev"),
-                io.Latent.Input("av_latent_next"),
-                io.Int.Input("img_overlay", default=22, min=5, max=nodes.MAX_RESOLUTION, step=1, tooltip = "Number of overlapping frames. Defaults to 22, minimum 5; the value must satisfy 17n+5."),
-                io.Int.Input("img_geiru_drop", default=0, min=0, max=nodes.MAX_RESOLUTION, step=17, tooltip = "Number of tail frames dropped from the previous AV Latent. Defaults to 0; the value must be a multiple of 17."),
-                io.Float.Input("overlay_ratio", default=1.0, min=0.0, max=1.0, step=0.001, tooltip="Blending coefficient for the overlapping frames. Defaults to 1.0."),
-            ],
-            outputs=[
-                io.Latent.Output(display_name="av_latent"),
-                io.Int.Output(display_name="img_overlay"),
-                io.Int.Output(display_name="img_geiru_drop"),
-            ],
-        )
-
-    @classmethod
-    def execute(cls, av_latent_prev, av_latent_next, img_overlay, img_geiru_drop, overlay_ratio) -> io.NodeOutput:
-        av_latent_out, img_overlay, img_geiru_drop, _ = _AVLatentConcat(av_latent_prev, av_latent_next, img_overlay, img_geiru_drop, overlay_ratio)
-        return io.NodeOutput(av_latent_out, img_overlay, img_geiru_drop)
-
-class BZ_H3AVLatentPinnedContext(io.ComfyNode):
-    @classmethod
-    def define_schema(cls):
-        return io.Schema(
-            node_id="BZ_H3AVLatentPinnedContext",
-            search_aliases=["pinned latent", "context latent"],
-            category="BZ_H3LongVideo/H3Latent",
-            inputs=[
-                io.Latent.Input("av_latent"),
-                io.Latent.Input("av_latent_prev"),
-                io.Latent.Input("audio_latent_locked", optional=True, tooltip="The encoded audio latent used to lock the audio. This is an optional parameter; if it is not provided, the model generates the audio."),
-                io.Int.Input("img_overlay", default=22, min=5, max=nodes.MAX_RESOLUTION, step=1, tooltip = "Number of overlapping frames. Defaults to 22, minimum 5; the value must satisfy 17n+5."),
-                io.Int.Input("img_geiru_drop", default=0, min=0, max=nodes.MAX_RESOLUTION, step=17, tooltip = "Number of tail frames dropped from the previous AV Latent. Defaults to 0; the value must be a multiple of 17."),
-                io.Float.Input("overlay_video_mask_noise", default=0.0, min=0.0, max=1.0, step=0.001, tooltip="Mask strength for the video overlapping frames. Defaults to 0.0; recommended range [0.0, 0.1]."),
-                io.Float.Input("overlay_audio_mask_noise", default=0.0, min=0.0, max=1.0, step=0.001, tooltip="Mask strength for the audio overlapping frames. Defaults to 0.0."),
-            ],
-            outputs=[
-                io.Latent.Output(display_name="av_latent"),
-                io.Int.Output(display_name="img_overlay"),
-                io.Int.Output(display_name="img_geiru_drop"),
-            ],
-        )
-
-    @classmethod
-    def execute(cls, av_latent, av_latent_prev, audio_latent_locked = None, img_overlay = 22, img_geiru_drop = 0, overlay_video_mask_noise = 0.0, overlay_audio_mask_noise = 0.0) -> io.NodeOutput:
-        av_latent_out, img_overlay, img_geiru_drop, _, _ = _AVLatentPinnedContext(av_latent, av_latent_prev, audio_latent_locked, img_overlay, img_geiru_drop, overlay_video_mask_noise, overlay_audio_mask_noise)
-        return io.NodeOutput(av_latent_out, img_overlay, img_geiru_drop)
-
-
-NODE_CLASS_MAPPINGS = {
-    "BZ_H3AVLatentInfo": BZ_H3AVLatentInfo,
-    "BZ_H3AVLatentSlice": BZ_H3AVLatentSlice,
-    "BZ_H3AVLatentConcat": BZ_H3AVLatentConcat,
-    "BZ_H3AVLatentPinnedContext": BZ_H3AVLatentPinnedContext,
-}
-
-NODE_DISPLAY_NAME_MAPPINGS = {
-    "BZ_H3AVLatentInfo": "H3 AV Latent Info(Beizi)",
-    "BZ_H3AVLatentSlice": "H3 AV Latent Slice(Beizi)",
-    "BZ_H3AVLatentConcat": "H3 AV Latent Concat(Beizi)",
-    "BZ_H3AVLatentPinnedContext": "H3 AV Latent PinnedContext(Beizi)",
-}

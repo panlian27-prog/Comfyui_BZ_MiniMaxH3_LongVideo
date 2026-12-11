@@ -25,8 +25,8 @@
   - 用于将 MiniMax H3 的 AV Latent 切片。
   - 节点参数如下：
     - av_latent ： MiniMax H3 的 AV Latent 。
-    - index ： AV Latent 的帧索引，会将 AV Latent 切成2片（[0, index-1] 和 [index - overlay, end]）。
-    - overlay ： AV Latent 的重叠帧数量，默认为7（等于22个图像帧）。
+    - index ： AV Latent 的帧索引，会将 AV Latent 切成2片（[0, index-1] 和 [index - overlay, end]），数值符合 5n+2 或 0 。
+    - overlay ： AV Latent 的重叠帧数量，默认为7（等于22个图像帧），数值符合 5n+2 或 0 。
 
 - **BZ_H3AVLatentConcat**
   - 用于将2个 AV Latent 拼接成1个 AV Latent 。

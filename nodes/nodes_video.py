@@ -11,6 +11,22 @@ from comfy_api.latest import ComfyExtension, io, ui, Input, InputImpl, Types
 from comfy.cli_args import args
 
 
+def _preview_video_result(file_name):
+    video_path = folder_paths.get_annotated_filepath(file_name)
+    video = InputImpl.VideoFromFile(video_path)
+
+    folder_type = io.FolderType.input
+    if file_name.endswith("[output]"):
+        folder_type = io.FolderType.output
+    elif file_name.endswith("[input]"):
+        folder_type = io.FolderType.input
+    elif file_name.endswith("[temp]"):
+        folder_type = io.FolderType.temp
+    name, _ = folder_paths.annotated_filepath(file_name)
+    subfolder, _, filename = name.replace("\\", "/").rpartition("/")
+    result = ui.SavedResult(filename, subfolder, folder_type)
+    return video, result
+
 class BZ_LoadVideoPath(io.ComfyNode):
     @classmethod
     def define_schema(cls):
@@ -38,19 +54,7 @@ class BZ_LoadVideoPath(io.ComfyNode):
 
     @classmethod
     def execute(cls, file_name) -> io.NodeOutput:
-        video_path = folder_paths.get_annotated_filepath(file_name)
-        video = InputImpl.VideoFromFile(video_path)
-
-        folder_type = io.FolderType.input
-        if file_name.endswith("[output]"):
-            folder_type = io.FolderType.output
-        elif file_name.endswith("[input]"):
-            folder_type = io.FolderType.input
-        elif file_name.endswith("[temp]"):
-            folder_type = io.FolderType.temp
-        name, _ = folder_paths.annotated_filepath(file_name)
-        subfolder, _, filename = name.replace("\\", "/").rpartition("/")
-        result = ui.SavedResult(filename, subfolder, folder_type)
+        video, result = _preview_video_result(file_name)
         return io.NodeOutput(video, ui=ui.PreviewVideo([result]))
 
     @classmethod

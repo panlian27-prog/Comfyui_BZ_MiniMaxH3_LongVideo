@@ -24,8 +24,8 @@ This node pack provides nodes dedicated to H3.
   - Slices the AV Latent of MiniMax H3.
   - Node parameters:
     - av_latent: The AV Latent of MiniMax H3.
-    - index: Frame index of the AV Latent. The AV Latent is split into two slices ([0, index-1] and [index - overlay, end]).
-    - overlay: Number of overlapping frames in the AV Latent. Defaults to 7 (equivalent to 22 image frames).
+    - index: Frame index of the AV Latent. The AV Latent is split into two slices ([0, index-1] and [index - overlay, end]); the value must satisfy 5n+2 or be 0.
+    - overlay: Number of overlapping frames in the AV Latent. Defaults to 7 (equivalent to 22 image frames); the value must satisfy 5n+2 or be 0.
 
 - **BZ_H3AVLatentConcat**
   - Concatenates two AV Latents into one AV Latent.
