@@ -178,7 +178,7 @@ class BZ_H3AV_StreamDecodeAndSave(io.ComfyNode):
                 io.Boolean.Input("use_ffmpeg", default = False, tooltip = "Whether to use the ffmpeg tool to merge the videos (segments are saved to disk first and then merged, using lower memory). Defaults to False (uses ComfyUI's built-in video merging feature, which uses higher memory)."),
                 io.Int.Input("img_window_frame", default = 0, min = 0, max = 4096, step = 1, tooltip = "Amount of frames to decode at a time, Must be 17n+5."),
                 io.Int.Input("img_overlay_frame", default = 5, min = 5, max = 4096, step = 1, tooltip = "Amount of frames to overlap, Must be 17n+5."),
-                io.Float.Input("fps", default=24.0, min=1.0, max=120.0, step=1.0),
+                io.Float.Input("fps", default=24.0, min=1.0, max=120.0, step=1.0, tooltip="Frames per second of the output video. Minimax H3 is fixed at 24.0."),
                 io.Float.Input("crf", default=18.0, min=0.0, max=51.0, step=1.0, tooltip="Lower values produce higher quality and larger files."),
                 io.Combo.Input(
                     "bit_depth",

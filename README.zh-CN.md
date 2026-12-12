@@ -89,3 +89,10 @@
   - 从input、output、temp目录中，加载视频文件。
   - 节点参数如下：
     - file_name ： 视频文件的路径。文件名后接[output]表示文件在输出目录中，后接[temp]表示文件在临时目录中，后接[input]表示文件在输入目录中，否则表示文件在输入目录中。
+
+- **BZ_ConcatVideoFiles(ffmpeg)**
+  - 使用ffmpeg工具，将指定文件目录中的所有视频文件 合并成一个视频文件，需要确保这些视频文件的尺寸、编码等等相关参数都一致。
+  - 节点参数如下：
+    - filename_prefix ： 视频文件的保存路径。
+    - video_directory ： 原始视频文件的目录，绝对路径。
+    - completed_audio ： 完整音频（可选参数），用于替换掉视频原有的音频。

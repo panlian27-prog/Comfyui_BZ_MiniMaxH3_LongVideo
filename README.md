@@ -88,3 +88,10 @@ This node pack provides nodes dedicated to H3.
   - Loads a video file from the input, output, and temp directories.
   - Node parameters:
     - file_name: Path to the video file. A filename followed by [output] means the file is in the output directory, [temp] means it is in the temp directory, and [input] means it is in the input directory; otherwise, the file is treated as being in the input directory.
+
+- **BZ_ConcatVideoFiles(ffmpeg)**
+  - Uses ffmpeg to merge all video files in the specified directory into one video file. Make sure these video files have matching resolution, encoding, and other relevant parameters.
+  - Node parameters:
+    - filename_prefix: The save path for the video file.
+    - video_directory: The directory containing the original video files, as an absolute path.
+    - completed_audio: The complete audio (optional), used to replace the original audio of the video.

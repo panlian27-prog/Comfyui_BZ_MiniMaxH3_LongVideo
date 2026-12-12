@@ -1,10 +1,20 @@
 import os
+import glob
 from fractions import Fraction
 import folder_paths
 from comfy_api.latest import io, ui, InputImpl, Types
 
 from ..utils.define_utils import _VIDEO_FPS, _AUDIO_HZ, _Video_Format_Name, _Video_Codec_Name
 
+
+def _GetVideoFilesFromFolder(dir):
+    video_extensions = ['*.mp4', '*.avi', '*.mov', '*.mkv','*.rmvb', '*.wmv', '*.flv']
+    video_files = []
+    for ext in video_extensions:
+        video_files.extend(glob.glob(os.path.join(dir, ext)))
+    # 排序文件名
+    video_files.sort()
+    return video_files
 
 def _PreviewVideoResult(file_name):
     video_path = folder_paths.get_annotated_filepath(file_name)
