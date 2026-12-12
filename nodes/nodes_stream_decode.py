@@ -12,9 +12,9 @@ from comfy.cli_args import args
 from ..utils.define_utils import _VIDEO_FPS, _AUDIO_HZ, _Video_Format_Name, _Video_Codec_Name
 from ..utils.latent_utils import _GetVideoSamplesSizeAndCount, _GetAudioSamplesSizeAndCount
 from ..utils.string_utils import _SaveString
-from ..utils.ffmpeg_utils import _ConcatVideo
+from ..utils.ffmpeg_utils import _ConcatVideoFile
 from ..utils.audio_utils import _TrimAudioDuration
-from ..utils.video_utils import _SaveVideo, _PreviewVideoResult
+from ..utils.video_utils import _PreviewVideoResult, _CreateVideo, _CreateAndSaveVideo, _ConcatAndSaveVideo
 from ..utils.vae_decode_utils import _VaeDecodeVideo, _VaeDecodeAudio, _VaeDecodeAV
 
 
@@ -38,7 +38,7 @@ def _inner_samples_cut(samples, dim, index, amount):
     samples_out = torch.narrow(samples, dim, index, amount)
     return samples_out
 
-def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
+def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix, use_ffmpeg,
                                img_window_frame, img_overlay_frame, fps, crf,
                                bit_depth, color_space, chroma_subsampling, saved_metadata):
     output_file_name, full_file_path = None, None
@@ -76,30 +76,30 @@ def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
 
     if img_window_frame <= img_overlay_frame or video_window_frame >= video_frames:
         images, audio = _VaeDecodeAV(video_vae, audio_vae, video_samples, audio_samples, audio_sample_rate)
-        output_file_name, full_file_path = _SaveVideo(images, audio, filename_prefix, fps, crf, bit_depth, color_space, chroma_subsampling, saved_metadata)
+        output_file_name, full_file_path, _ = _CreateAndSaveVideo(images, audio, filename_prefix, fps, crf, bit_depth, color_space, chroma_subsampling, saved_metadata)
     else:
         output_dir = os.path.abspath(folder_paths.get_output_directory())
         full_output_folder, filename, counter, subfolder, filename_prefix = folder_paths.get_save_image_path(filename_prefix, output_dir)
         cache_clip_prefix = f"{filename_prefix}_{counter:05}/cache_clip"
         cache_clip_file_list_prefix = f"{filename_prefix}_{counter:05}/file_list"
-        #full_output_folder, filename, counter, subfolder, filename_prefix = folder_paths.get_save_image_path(filename_prefix, folder_paths.get_output_directory())
         extension = Types.VideoContainer.get_extension(_Video_Format_Name)
         file = f"{filename}_{counter:05}_.{extension}"
         output_file_name = f"{filename_prefix}_{counter:05}_.{extension} [output]"
         full_file_path = os.path.abspath(os.path.join(full_output_folder, file))
-        # 先创建目录，保持住 metadata
-        full_clip_dir_path = os.path.abspath(os.path.join(full_output_folder, f"{filename}_{counter:05}/"))
-        if os.path.commonpath((output_dir, full_clip_dir_path)) != output_dir:
-            raise ValueError(f"Refuse to write file outside of output directory: {full_file_path}")
-        os.makedirs(full_clip_dir_path, exist_ok=True)
-        print(f"@_av_stream_decode_and_save() makedirs: {full_clip_dir_path}")
+        if use_ffmpeg:
+            # 先创建目录，保持住 metadata
+            full_clip_dir_path = os.path.abspath(os.path.join(full_output_folder, f"{filename}_{counter:05}/"))
+            if os.path.commonpath((output_dir, full_clip_dir_path)) != output_dir:
+                raise ValueError(f"Refuse to write file outside of output directory: {full_file_path}")
+            os.makedirs(full_clip_dir_path, exist_ok=True)
+            print(f"@_av_stream_decode_and_save() makedirs: {full_clip_dir_path}")
         # 分段解码并存盘，最后合并
         total_count = math.ceil((video_frames - video_overlay_frame) / (video_window_frame - video_overlay_frame)) + 1
         step_count = 0
         pbar = ProgressBar(total_count)
         video_frame_flag = 0
         images_overlay = None
-        clip_file_list = []
+        clip_video_list = []
         while video_frame_flag < video_frames:
             head_video_frame_overlay = 0
             if images_overlay is not None:
@@ -133,18 +133,27 @@ def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
                 images_clip = images
                 images_overlay = None
             audio_clip = _TrimAudioDuration(audio, audio_start_time - (audio_frame_index / _AUDIO_HZ), audio_window_duration)
-            
-            output_clip_file_name, full_clip_file_path = _SaveVideo(images_clip, audio_clip, cache_clip_prefix, fps, crf,
-                                                                      bit_depth, color_space, chroma_subsampling, saved_metadata)
-            clip_file_list.append(f"file \'{full_clip_file_path}\'")
+
+            if use_ffmpeg:
+                output_clip_file_name, full_clip_file_path, _ = _CreateAndSaveVideo(images_clip, audio_clip, cache_clip_prefix, fps, crf,
+                                                                        bit_depth, color_space, chroma_subsampling, saved_metadata)
+                clip_video_list.append(f"file \'{full_clip_file_path}\'")
+            else:
+                video_clip = _CreateVideo(images_clip, audio_clip, fps, bit_depth, color_space, chroma_subsampling)
+                clip_video_list.append(video_clip)
+            # 更新进度条
             pbar.update(1)
         # 合并
         step_count += 1
         print(f"@_av_stream_decode_and_save() <concat> <{step_count} / {total_count}> video_frame_index: {video_frames}")
         complete_audio = _VaeDecodeAudio(audio_vae, audio_samples, audio_sample_rate)
-        str_clip_file_list = "\n".join(clip_file_list)
-        cache_clip_file_list_full_path = _SaveString(str_clip_file_list, cache_clip_file_list_prefix)
-        _ConcatVideo(cache_clip_file_list_full_path, full_file_path, complete_audio)
+        if use_ffmpeg:
+            str_clip_file_list = "\n".join(clip_video_list)
+            cache_clip_file_list_full_path = _SaveString(str_clip_file_list, cache_clip_file_list_prefix)
+            _ConcatVideoFile(cache_clip_file_list_full_path, full_file_path, complete_audio)
+        else:
+            output_file_name, full_file_path, _ = _ConcatAndSaveVideo(clip_video_list, complete_audio, crf, filename_prefix, saved_metadata)
+        # 更新进度条
         pbar.update(1)
 
     return output_file_name, full_file_path
@@ -166,6 +175,7 @@ class BZ_H3AV_StreamDecodeAndSave(io.ComfyNode):
                 io.Vae.Input("video_vae", tooltip = "The Video VAE model used for decoding the latent."),
                 io.Vae.Input("audio_vae", optional=True, tooltip = "The Audio VAE model used for decoding the latent."),
                 io.String.Input("filename_prefix", default = "video/ComfyUI"),
+                io.Boolean.Input("use_ffmpeg", default = False, tooltip = "Whether to use the ffmpeg tool to merge the videos (segments are saved to disk first and then merged, using lower memory). Defaults to False (uses ComfyUI's built-in video merging feature, which uses higher memory)."),
                 io.Int.Input("img_window_frame", default = 0, min = 0, max = 4096, step = 1, tooltip = "Amount of frames to decode at a time, Must be 17n+5."),
                 io.Int.Input("img_overlay_frame", default = 5, min = 5, max = 4096, step = 1, tooltip = "Amount of frames to overlap, Must be 17n+5."),
                 io.Float.Input("fps", default=24.0, min=1.0, max=120.0, step=1.0),
@@ -201,7 +211,7 @@ class BZ_H3AV_StreamDecodeAndSave(io.ComfyNode):
         )
 
     @classmethod
-    def execute(cls, av_latent, video_vae, audio_vae = None, filename_prefix = "video/ComfyUI", 
+    def execute(cls, av_latent, video_vae, audio_vae = None, filename_prefix = "video/ComfyUI", use_ffmpeg = False, 
                 img_window_frame: int = 0, img_overlay_frame: int = 5, fps: float = 24.0, crf = 18.0, 
                 bit_depth: int | str = "auto", color_space: str = "sRGB", chroma_subsampling: str = "auto") -> io.NodeOutput:
         fps = _VIDEO_FPS
@@ -219,7 +229,7 @@ class BZ_H3AV_StreamDecodeAndSave(io.ComfyNode):
             if len(metadata) > 0:
                 saved_metadata = metadata
 
-        output_file_name, full_file_path = _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
+        output_file_name, full_file_path = _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix, use_ffmpeg,
                                                 img_window_frame, img_overlay_frame, fps, crf,
                                                 bit_depth, color_space, chroma_subsampling, saved_metadata)
         video, result = _PreviewVideoResult(output_file_name)

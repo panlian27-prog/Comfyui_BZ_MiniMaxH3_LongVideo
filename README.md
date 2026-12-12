@@ -69,12 +69,13 @@ This node pack provides nodes dedicated to H3.
     - av_latent: Path to the AV Latent file. A filename followed by [output] means the file is in the output directory, [temp] means it is in the temp directory, and [input] means it is in the input directory; otherwise, the file is treated as being in the input directory.
 
 - **BZ_H3AV_StreamDecodeAndSave**
-  - Stream-decodes an AV Latent to video: decodes in segments and saves them to disk, then merges the segment videos into one video file using ffmpeg.
+  - Stream-decodes an AV Latent to video: decodes in segments and then merges the videos.
   - Node parameters:
     - av_latent: The AV Latent to be decoded.
     - video_vae: The video VAE.
     - audio_vae: The audio VAE. Optional; if empty, the audio is not decoded.
     - filename_prefix: The save path for the video file.
+    - use_ffmpeg: Whether to use the ffmpeg tool to merge the videos (segments are saved to disk first and then merged, using lower memory). Defaults to False (uses ComfyUI's built-in video merging feature, which uses higher memory).
     - img_window_frame: Number of image frames decoded per pass; the value must satisfy 17n+5. If it is less than or equal to img_overlay_frame, everything is decoded in one pass.
     - img_overlay_frame: Number of overlapping image frames per decoding pass; the value must satisfy 17n+5, with a minimum of 5.
     - fps: Video frame rate. Minimax H3 is fixed at 24.0.

@@ -70,12 +70,13 @@
     - av_latent ： AV Latent 文件的路径。文件名后接[output]表示文件在输出目录中，后接[temp]表示文件在临时目录中，后接[input]表示文件在输入目录中，否则表示文件在输入目录中。
 
 - **BZ_H3AV_StreamDecodeAndSave**
-  - 流式解码 AV Latent 到视频：分段解码并存盘，最后使用 ffmpeg 工具将分段视频合并成一个视频文件。
+  - 流式解码 AV Latent 到视频：分段解码后，再合并视频。
   - 节点参数如下：
     - av_latent ： 需要解码的 AV Latent 。
     - video_vae ： 视频的 VAE 。
     - audio_vae ： 音频的 VAE ，可选项，若为空，则不会解码音频。
     - filename_prefix ： 视频文件的保存路径。
+    - use_ffmpeg ： 是否使用 ffmpeg 工具合并视频(分段存盘，后合并，使用较低内存)；默认为 False(使用 comfyui 合并视频的功能，使用较高内存)。
     - img_window_frame ： 每次解码的图像帧数，数值符合 17n+5 ；若小于等于img_overlay_frame，则一次性全部解码。
     - img_overlay_frame ： 每次解码的图像重叠帧数，数值符合 17n+5 ，最小值为5。
     - fps ： 视频的帧率，Minimax H3 恒定为24.0 。

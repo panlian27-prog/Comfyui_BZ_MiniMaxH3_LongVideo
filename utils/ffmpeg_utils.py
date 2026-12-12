@@ -12,7 +12,7 @@ def ffmpeg_exe():
     ff = imageio_ffmpeg.get_ffmpeg_exe()
     return ff
 
-def _ConcatVideo(file_list_full_path, video_full_path, complete_audio = None):
+def _ConcatVideoFile(file_list_full_path, video_full_path, complete_audio = None):
     proc = None
     audio_temp_path = None
     try:

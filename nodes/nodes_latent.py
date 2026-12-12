@@ -46,8 +46,8 @@ class BZ_H3AVLatentSlice(io.ComfyNode):
             category="BZ_H3LongVideo/H3Latent",
             inputs=[
                 io.Latent.Input("av_latent"),
-                io.Int.Input("index", default=0, min=-nodes.MAX_RESOLUTION, max=nodes.MAX_RESOLUTION, step=1, tooltip="Frame index of the AV Latent. The AV Latent is split into two slices ([0, index-1] and [index - overlay, end])."),
-                io.Int.Input("overlay", default=7, min=0, max=nodes.MAX_RESOLUTION, step=1, tooltip="Number of frames to overlay between the two slices. Defaults to 7 (equivalent to 22 image frames)."),
+                io.Int.Input("index", default=0, min=-nodes.MAX_RESOLUTION, max=nodes.MAX_RESOLUTION, step=1, tooltip="Frame index of the AV Latent. The AV Latent is split into two slices ([0, index-1] and [index - overlay, end]); the value must satisfy 5n+2 or be 0."),
+                io.Int.Input("overlay", default=7, min=0, max=nodes.MAX_RESOLUTION, step=1, tooltip="Number of frames to overlay between the two slices. Defaults to 7 (equivalent to 22 image frames); the value must satisfy 5n+2 or be 0."),
             ],
             outputs=[
                 io.Latent.Output(display_name="head_av_latent"),
