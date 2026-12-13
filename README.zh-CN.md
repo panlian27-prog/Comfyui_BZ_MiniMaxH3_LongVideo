@@ -76,8 +76,11 @@
     - video_vae ： 视频的 VAE 。
     - audio_vae ： 音频的 VAE ，可选项，若为空，则不会解码音频。
     - filename_prefix ： 视频文件的保存路径。
-    - use_ffmpeg ： 是否使用 ffmpeg 工具合并视频(分段存盘，后合并，使用较低内存)；默认为 False(使用 comfyui 合并视频的功能，使用较高内存)。
-    - img_window_frame ： 每次解码的图像帧数，数值符合 17n+5 ；若小于等于img_overlay_frame，则一次性全部解码。
+    - merge_tool ： 使用comfyui或者ffmpeg合并分段视频。
+      - comfyui ： 使用 comfyui自带功能 合并视频。
+        - segments_to_disk ： 是否将分段视频存盘。默认为True，先分段存盘，后合并(使用较低内存)；若为False，则分段不会存盘，只输出最终视频(使用极高内存，只适用于短视频)。
+      - ffmpeg ： 使用 ffmpeg工具 合并视频，先分段存盘，后无损合并，使用较低内存。
+    - img_window_frame ： 每次解码的图像帧数，数值符合 17n+5 ；若小于等于img_overlay_frame或者大于等于AVLatent的视频总帧数，则一次性全部解码。
     - img_overlay_frame ： 每次解码的图像重叠帧数，数值符合 17n+5 ，最小值为5。
     - fps ： 视频的帧率，Minimax H3 恒定为24.0 。
     - crf ： 视频质量，数值越小，质量越高，体积越大。

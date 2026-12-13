@@ -75,8 +75,11 @@ This node pack provides nodes dedicated to H3.
     - video_vae: The video VAE.
     - audio_vae: The audio VAE. Optional; if empty, the audio is not decoded.
     - filename_prefix: The save path for the video file.
-    - use_ffmpeg: Whether to use the ffmpeg tool to merge the videos (segments are saved to disk first and then merged, using lower memory). Defaults to False (uses ComfyUI's built-in video merging feature, which uses higher memory).
-    - img_window_frame: Number of image frames decoded per pass; the value must satisfy 17n+5. If it is less than or equal to img_overlay_frame, everything is decoded in one pass.
+    - merge_tool: Merge the segment videos using ComfyUI or ffmpeg.
+      - comfyui: Merge videos using ComfyUI's built-in feature.
+        - segments_to_disk: Whether to save the segment videos to disk. Defaults to True: segments are saved to disk first and then merged (lower memory). If False, segments are not saved to disk and only the final video is output (very high memory, suitable only for short videos).
+      - ffmpeg: Merge videos using the ffmpeg tool. Segments are saved to disk first and then losslessly merged, using lower memory.
+    - img_window_frame: Number of image frames decoded per pass; the value must satisfy 17n+5. If it is less than or equal to img_overlay_frame, or greater than or equal to the total number of video frames in the AV Latent, everything is decoded in one pass.
     - img_overlay_frame: Number of overlapping image frames per decoding pass; the value must satisfy 17n+5, with a minimum of 5.
     - fps: Video frame rate. Minimax H3 is fixed at 24.0.
     - crf: Video quality. Lower values mean higher quality and larger file size.

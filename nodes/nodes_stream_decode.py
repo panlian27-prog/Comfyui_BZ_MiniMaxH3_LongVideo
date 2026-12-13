@@ -38,9 +38,11 @@ def _inner_samples_cut(samples, dim, index, amount):
     samples_out = torch.narrow(samples, dim, index, amount)
     return samples_out
 
-def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix, use_ffmpeg,
+def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix, use_ffmpeg, segments_to_disk,
                                img_window_frame, img_overlay_frame, fps, crf,
                                bit_depth, color_space, chroma_subsampling, saved_metadata):
+    if use_ffmpeg:
+        segments_to_disk = True
     output_file_name, full_file_path = None, None
     audio_sample_rate = 44100
     if audio_vae is not None:
@@ -86,7 +88,7 @@ def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
         file = f"{filename}_{counter:05}_.{extension}"
         output_file_name = f"{filename_prefix}_{counter:05}_.{extension} [output]"
         full_file_path = os.path.abspath(os.path.join(full_output_folder, file))
-        if use_ffmpeg:
+        if segments_to_disk:
             # 先创建目录，保持住 metadata
             full_clip_dir_path = os.path.abspath(os.path.join(full_output_folder, f"{filename}_{counter:05}/"))
             if os.path.commonpath((output_dir, full_clip_dir_path)) != output_dir:
@@ -134,10 +136,13 @@ def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
                 images_overlay = None
             audio_clip = _TrimAudioDuration(audio, audio_start_time - (audio_frame_index / _AUDIO_HZ), audio_window_duration)
 
-            if use_ffmpeg:
+            if segments_to_disk:
                 output_clip_file_name, full_clip_file_path, _ = _CreateAndSaveVideo(images_clip, audio_clip, cache_clip_prefix, fps, crf,
                                                                         bit_depth, color_space, chroma_subsampling, saved_metadata)
-                clip_video_list.append(f"file \'{full_clip_file_path}\'")
+                if use_ffmpeg:
+                    clip_video_list.append(f"file \'{full_clip_file_path}\'")
+                else:
+                    clip_video_list.append(output_clip_file_name)
             else:
                 video_clip = _CreateVideo(images_clip, audio_clip, fps, bit_depth, color_space, chroma_subsampling)
                 clip_video_list.append(video_clip)
@@ -147,10 +152,17 @@ def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
         step_count += 1
         print(f"@_av_stream_decode_and_save() <concat> <{step_count} / {total_count}> video_frame_index: {video_frames}")
         complete_audio = _VaeDecodeAudio(audio_vae, audio_samples, audio_sample_rate)
-        if use_ffmpeg:
-            str_clip_file_list = "\n".join(clip_video_list)
-            cache_clip_file_list_full_path = _SaveString(str_clip_file_list, cache_clip_file_list_prefix)
-            _ConcatVideoFile(cache_clip_file_list_full_path, full_file_path, complete_audio)
+        if segments_to_disk:
+            if use_ffmpeg:
+                str_clip_file_list = "\n".join(clip_video_list)
+                cache_clip_file_list_full_path = _SaveString(str_clip_file_list, cache_clip_file_list_prefix)
+                _ConcatVideoFile(cache_clip_file_list_full_path, full_file_path, complete_audio)
+            else:
+                v_list = []
+                for v_f in clip_video_list:
+                    v, _ = _PreviewVideoResult(v_f)
+                    v_list.append(v)
+                output_file_name, full_file_path, _ = _ConcatAndSaveVideo(v_list, complete_audio, crf, filename_prefix, saved_metadata)
         else:
             output_file_name, full_file_path, _ = _ConcatAndSaveVideo(clip_video_list, complete_audio, crf, filename_prefix, saved_metadata)
         # 更新进度条
@@ -175,7 +187,19 @@ class BZ_H3AV_StreamDecodeAndSave(io.ComfyNode):
                 io.Vae.Input("video_vae", tooltip = "The Video VAE model used for decoding the latent."),
                 io.Vae.Input("audio_vae", optional=True, tooltip = "The Audio VAE model used for decoding the latent."),
                 io.String.Input("filename_prefix", default = "video/ComfyUI"),
-                io.Boolean.Input("use_ffmpeg", default = False, tooltip = "Whether to use the ffmpeg tool to merge the videos (segments are saved to disk first and then merged, using lower memory). Defaults to False (uses ComfyUI's built-in video merging feature, which uses higher memory)."),
+                io.DynamicCombo.Input(
+                    "merge_tool",
+                    options=[
+                        io.DynamicCombo.Option(
+                            "comfyui",
+                            [
+                                io.Boolean.Input("segments_to_disk", default = True, tooltip = "Whether the segments are saved to disk, If true, use less memory"),
+                            ],
+                        ),
+                        io.DynamicCombo.Option("ffmpeg", []),
+                    ],
+                    tooltip="Tools for merging videos: comfyui or ffmpeg. use the ffmpeg tool to merge the videos, segments are saved to disk first, and then merge them without loss, using lower memory; use the ComfyUI's built-in video merging feature, using higher memory.",
+                ),
                 io.Int.Input("img_window_frame", default = 0, min = 0, max = 4096, step = 1, tooltip = "Amount of frames to decode at a time, Must be 17n+5."),
                 io.Int.Input("img_overlay_frame", default = 5, min = 5, max = 4096, step = 1, tooltip = "Amount of frames to overlap, Must be 17n+5."),
                 io.Float.Input("fps", default=24.0, min=1.0, max=120.0, step=1.0, tooltip="Frames per second of the output video. Minimax H3 is fixed at 24.0."),
@@ -211,9 +235,17 @@ class BZ_H3AV_StreamDecodeAndSave(io.ComfyNode):
         )
 
     @classmethod
-    def execute(cls, av_latent, video_vae, audio_vae = None, filename_prefix = "video/ComfyUI", use_ffmpeg = False, 
+    def execute(cls, av_latent, merge_tool: dict, video_vae, audio_vae = None, filename_prefix = "video/ComfyUI", 
                 img_window_frame: int = 0, img_overlay_frame: int = 5, fps: float = 24.0, crf = 18.0, 
                 bit_depth: int | str = "auto", color_space: str = "sRGB", chroma_subsampling: str = "auto") -> io.NodeOutput:
+        tool_name = merge_tool.get("merge_tool", "comfyui")
+        if tool_name == "comfyui":
+            use_ffmpeg = False
+            segments_to_disk = merge_tool.get("segments_to_disk", False)
+        else:
+            use_ffmpeg = True
+            segments_to_disk = True
+
         fps = _VIDEO_FPS
         if bit_depth == "auto":
             bit_depth = 10 if color_space in ("HDR", "HDR PQ") else 8
@@ -229,7 +261,7 @@ class BZ_H3AV_StreamDecodeAndSave(io.ComfyNode):
             if len(metadata) > 0:
                 saved_metadata = metadata
 
-        output_file_name, full_file_path = _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix, use_ffmpeg,
+        output_file_name, full_file_path = _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix, use_ffmpeg, segments_to_disk,
                                                 img_window_frame, img_overlay_frame, fps, crf,
                                                 bit_depth, color_space, chroma_subsampling, saved_metadata)
         video, result = _PreviewVideoResult(output_file_name)
