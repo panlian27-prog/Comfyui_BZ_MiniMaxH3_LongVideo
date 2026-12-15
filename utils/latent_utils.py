@@ -373,9 +373,9 @@ def _AVLatentConcat(av_latent_prev, av_latent_next, img_overlay, img_geiru_drop,
     # latent_audio_overlay = math.floor(img_overlay / _VIDEO_FPS * _AUDIO_HZ + 0.5)
     overlay_ratio = min(max(overlay_ratio, 0.0), 1.0)
 
-    prev_length = av_latent_prev["samples"].unbind()[0].shape[av_latent_prev["samples"].unbind()[0].ndim - 3]
-    prev_index = prev_length - (latent_video_overlay + latent_video_geiru_drop)
-    prev_index = min(max(prev_index, 0), prev_length)
+    prev_total_length = av_latent_prev["samples"].unbind()[0].shape[av_latent_prev["samples"].unbind()[0].ndim - 3]
+    prev_index = prev_total_length - (latent_video_overlay + latent_video_geiru_drop)
+    prev_index = min(max(prev_index, 0), prev_total_length)
     _, av_latent_prev_tail, _, _, video_latent_prev_head, _, audio_latent_prev_head, _ = _AVLatentSlice(av_latent_prev, prev_index, 0)
     _, _, _, _, video_latent_prev_tail, _, audio_latent_prev_tail, _ = _AVLatentSlice(av_latent_prev_tail, latent_video_overlay, 0)
     _, _, _, _, video_latent_next_head, video_latent_next_tail, audio_latent_next_head, audio_latent_next_tail = _AVLatentSlice(av_latent_next, latent_video_overlay, 0)

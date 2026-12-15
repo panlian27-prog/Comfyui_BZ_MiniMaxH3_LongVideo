@@ -33,16 +33,19 @@
   - 节点参数如下：
     - av_latent_prev ： 前一个 AV Latent 。
     - av_latent_next ： 后一个 AV Latent 。
-    - img_overlay ： 重叠帧数量，默认值为22，最小值为5，数值符合 17n+5 。
+    - img_overlay ： 重叠帧数量，默认值为22，数值符合 17n+5 或者为0。
     - img_geiru_drop ： 前一个 AV Latent 的尾帧丢弃数量，默认值为0，数值为17的整数倍。
     - overlay_ratio ： 重叠帧的混合系数，默认为1.0。
 
 - **BZ_H3AVLatentPinnedContext**
-  - 用于将上一个 AV Latent 的尾部重叠帧 固定(替换)到 当前 AV Latent 的头部重叠帧的位置，并为头部重叠帧添加视频遮罩和音频遮罩。
+  - MiniMax H3的潜空间上下文工具。
+    - 可以将上一个 AV Latent 的尾部重叠帧 固定(替换)到 当前 AVLatent 的头部，并添加视频遮罩和音频遮罩。
+    - 可以将下一个 AV Latent 的头部重叠帧 固定(替换)到 当前 AV Latent 的尾部，并添加视频遮罩和音频遮罩。
+    - 可以为当前 AV Latent 添加固定音频，并添加音频遮罩。
   - 节点参数如下：
     - av_latent ： 当前 AV Latent 。
-    - av_latent_prev ： 前一个 AV Latent ，可选参数。
-    - av_latent_next ： 后一个 AV Latent ，可选参数。
+    - av_latent_prev ： 上一个 AV Latent ，可选参数。
+    - av_latent_next ： 下一个 AV Latent ，可选参数。
     - audio_latent_locked ： 编码后的音频latent，用于锁定音频，可选参数，若不传此参数，则由模型生成音频。
     - img_overlay ： 重叠帧数量，默认值为22，最小值为5，数值符合 17n+5 。
     - img_geiru_drop ： 前一个 AV Latent 的尾帧丢弃数量，默认值为0，数值为17的整数倍。

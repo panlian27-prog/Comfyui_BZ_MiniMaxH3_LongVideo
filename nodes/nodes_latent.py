@@ -72,7 +72,7 @@ class BZ_H3AVLatentConcat(io.ComfyNode):
             inputs=[
                 io.Latent.Input("av_latent_prev"),
                 io.Latent.Input("av_latent_next"),
-                io.Int.Input("img_overlay", default=22, min=5, max=nodes.MAX_RESOLUTION, step=1, tooltip = "Number of overlapping frames. Defaults to 22, minimum 5; the value must satisfy 17n+5."),
+                io.Int.Input("img_overlay", default=22, min=0, max=nodes.MAX_RESOLUTION, step=1, tooltip = "Number of overlapping frames. Defaults to 22; the value must satisfy 17n+5 or be 0."),
                 io.Int.Input("img_geiru_drop", default=0, min=0, max=nodes.MAX_RESOLUTION, step=17, tooltip = "Number of tail frames dropped from the previous AV Latent. Defaults to 0; the value must be a multiple of 17."),
                 io.Float.Input("overlay_ratio", default=1.0, min=0.0, max=1.0, step=0.001, tooltip="Blending coefficient for the overlapping frames. Defaults to 1.0."),
             ],

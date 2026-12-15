@@ -32,12 +32,15 @@ This node pack provides nodes dedicated to H3.
   - Node parameters:
     - av_latent_prev: The previous AV Latent.
     - av_latent_next: The next AV Latent.
-    - img_overlay: Number of overlapping frames. Defaults to 22, minimum 5; the value must satisfy 17n+5.
+    - img_overlay: Number of overlapping frames. Defaults to 22; the value must satisfy 17n+5 or be 0.
     - img_geiru_drop: Number of tail frames dropped from the previous AV Latent. Defaults to 0; the value must be a multiple of 17.
     - overlay_ratio: Blending coefficient for the overlapping frames. Defaults to 1.0.
 
 - **BZ_H3AVLatentPinnedContext**
-  - Pins (replaces) the tail overlapping frames of the previous AV Latent into the head overlapping frame positions of the current AV Latent, and adds a video mask and an audio mask to the head overlapping frames.
+  - A latent-space context tool for MiniMax H3.
+    - Pins (replaces) the tail overlapping frames of the previous AV Latent into the head of the current AV Latent, adding a video mask and an audio mask.
+    - Pins (replaces) the head overlapping frames of the next AV Latent into the tail of the current AV Latent, adding a video mask and an audio mask.
+    - Adds fixed audio to the current AV Latent, along with an audio mask.
   - Node parameters:
     - av_latent: The current AV Latent.
     - av_latent_prev: The previous AV Latent. Optional.
