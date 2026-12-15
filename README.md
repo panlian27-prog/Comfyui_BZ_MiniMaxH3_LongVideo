@@ -40,7 +40,8 @@ This node pack provides nodes dedicated to H3.
   - Pins (replaces) the tail overlapping frames of the previous AV Latent into the head overlapping frame positions of the current AV Latent, and adds a video mask and an audio mask to the head overlapping frames.
   - Node parameters:
     - av_latent: The current AV Latent.
-    - av_latent_prev: The previous AV Latent.
+    - av_latent_prev: The previous AV Latent. Optional.
+    - av_latent_next: The next AV Latent. Optional.
     - audio_latent_locked: The encoded audio latent used to lock the audio. This is an optional parameter; if it is not provided, the model generates the audio.
     - img_overlay: Number of overlapping frames. Defaults to 22, minimum 5; the value must satisfy 17n+5.
     - img_geiru_drop: Number of tail frames dropped from the previous AV Latent. Defaults to 0; the value must be a multiple of 17.

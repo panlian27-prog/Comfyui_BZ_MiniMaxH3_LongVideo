@@ -97,7 +97,8 @@ class BZ_H3AVLatentPinnedContext(io.ComfyNode):
             category="BZ_H3LongVideo/H3Latent",
             inputs=[
                 io.Latent.Input("av_latent"),
-                io.Latent.Input("av_latent_prev"),
+                io.Latent.Input("av_latent_prev", optional=True),
+                io.Latent.Input("av_latent_next", optional=True),
                 io.Latent.Input("audio_latent_locked", optional=True, tooltip="The encoded audio latent used to lock the audio. This is an optional parameter; if it is not provided, the model generates the audio."),
                 io.Int.Input("img_overlay", default=22, min=5, max=nodes.MAX_RESOLUTION, step=1, tooltip = "Number of overlapping frames. Defaults to 22, minimum 5; the value must satisfy 17n+5."),
                 io.Int.Input("img_geiru_drop", default=0, min=0, max=nodes.MAX_RESOLUTION, step=17, tooltip = "Number of tail frames dropped from the previous AV Latent. Defaults to 0; the value must be a multiple of 17."),
@@ -112,8 +113,8 @@ class BZ_H3AVLatentPinnedContext(io.ComfyNode):
         )
 
     @classmethod
-    def execute(cls, av_latent, av_latent_prev, audio_latent_locked = None, img_overlay = 22, img_geiru_drop = 0, overlay_video_mask_noise = 0.0, overlay_audio_mask_noise = 0.0) -> io.NodeOutput:
-        av_latent_out, img_overlay, img_geiru_drop, _, _ = _AVLatentPinnedContext(av_latent, av_latent_prev, audio_latent_locked, img_overlay, img_geiru_drop, overlay_video_mask_noise, overlay_audio_mask_noise)
+    def execute(cls, av_latent, av_latent_prev = None, av_latent_next = None, audio_latent_locked = None, img_overlay = 22, img_geiru_drop = 0, overlay_video_mask_noise = 0.0, overlay_audio_mask_noise = 0.0) -> io.NodeOutput:
+        av_latent_out, img_overlay, img_geiru_drop, _, _ = _AVLatentPinnedContext(av_latent, av_latent_prev, av_latent_next, audio_latent_locked, img_overlay, img_geiru_drop, overlay_video_mask_noise, overlay_audio_mask_noise)
         return io.NodeOutput(av_latent_out, img_overlay, img_geiru_drop)
 
 

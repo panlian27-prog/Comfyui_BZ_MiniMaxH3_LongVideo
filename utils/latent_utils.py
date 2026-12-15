@@ -3,6 +3,7 @@ import math
 from typing import Any
 import torch
 import safetensors.torch
+import comfy.utils
 import comfy.nested_tensor
 import folder_paths
 
@@ -52,6 +53,62 @@ def _GetAVLatentInfo(av_latent):
     video_noise_mask = masks[0]
     audio_noise_mask = masks[-1]
     return av_latent, video_batch_size, video_channels, video_frames, video_width, video_height, audio_batch_size, audio_latent_channels, audio_channels, audio_length, video_noise_mask, audio_noise_mask
+
+def _ReshapeLatentTo(target_shape, latent, repeat_batch=True):
+    if latent.shape[1:] != target_shape[1:]:
+        latent = comfy.utils.common_upscale(latent, target_shape[-1], target_shape[-2], "bilinear", "center")
+    if repeat_batch:
+        return comfy.utils.repeat_to_batch_size(latent, target_shape[0])
+    else:
+        return latent
+
+def _GetLatentFromBatch(latent, batch_index, length):
+    s = latent.copy()
+    s_in = latent["samples"]
+    if batch_index < 0:
+        batch_index += s_in.shape[0]
+    batch_index = max(0, min(s_in.shape[0] - 1, batch_index))
+    length = min(s_in.shape[0] - batch_index, length)
+    s["samples"] = s_in[batch_index:batch_index + length].clone()
+    if "noise_mask" in latent:
+        masks = latent["noise_mask"]
+        if masks.shape[0] == 1:
+            s["noise_mask"] = masks.clone()
+        else:
+            if masks.shape[0] < s_in.shape[0]:
+                masks = masks.repeat(math.ceil(s_in.shape[0] / masks.shape[0]), 1, 1, 1)[:s_in.shape[0]]
+            s["noise_mask"] = masks[batch_index:batch_index + length].clone()
+    if "batch_index" not in s:
+        s["batch_index"] = [x for x in range(batch_index, batch_index+length)]
+    else:
+        s["batch_index"] = latent["batch_index"][batch_index:batch_index + length]
+    return s
+
+def _LatentBatchToList(latent: dict[str, torch.Tensor] | None):
+    if latent is None:
+        return []
+    elif "batch_index" not in latent or latent["samples"].shape[0] <= 1:
+        return [latent]
+    else:
+        latent_list = []
+        for idx in range(0, latent["samples"].shape[0]):
+            latent_list.extend(_GetLatentFromBatch(latent, idx, 1))
+        return latent_list
+
+def _LatentListToBatch(latents: list[dict[str, torch.Tensor]]) -> dict[str, torch.Tensor] | None:
+    if len(latents) == 0:
+        return None
+    samples_out = latents[0].copy()
+    samples_out["batch_index"] = []
+    first_samples = latents[0]["samples"]
+    tensors: list[torch.Tensor] = []
+    for latent in latents:
+        # first, deal with latent tensors
+        tensors.append(_ReshapeLatentTo(first_samples.shape, latent["samples"], repeat_batch=False))
+        # next, deal with batch_index
+        samples_out["batch_index"].extend(latent.get("batch_index", [x for x in range(0, latent["samples"].shape[0])]))
+    samples_out["samples"] = torch.cat(tensors, dim=0)
+    return samples_out
 
 def _is_nested_tensor(samples: Any) -> bool:
     return isinstance(samples, comfy.nested_tensor.NestedTensor) or getattr(samples, "is_nested", False)
@@ -305,14 +362,21 @@ def _AVLatentSlice(av_latent, index, overlay):
     return av_head_out, av_tail_out, index, overlay, video_latent_head, video_latent_tail, audio_latent_head, audio_latent_tail
 
 def _AVLatentConcat(av_latent_prev, av_latent_next, img_overlay, img_geiru_drop, overlay_ratio = 1.0):
-    img_overlay = max(math.floor((img_overlay - 5) / 17 + 0.5), 0) * 17 + 5
+    if img_overlay < 5:
+        img_overlay = 0
+        latent_video_overlay = 0
+    else:
+        img_overlay = max(math.floor((img_overlay - 5) / 17 + 0.5), 0) * 17 + 5
+        latent_video_overlay = math.floor((img_overlay - 5) / 17) * 5 + 2
     img_geiru_drop = max(math.floor(img_geiru_drop / 17 + 0.5), 0) * 17
-    latent_video_overlay = math.floor((img_overlay - 5) / 17) * 5 + 2
     latent_video_geiru_drop = math.floor(img_geiru_drop / 17) * 5
-    latent_audio_overlay = math.floor(img_overlay / _VIDEO_FPS * _AUDIO_HZ + 0.5)
+    # latent_audio_overlay = math.floor(img_overlay / _VIDEO_FPS * _AUDIO_HZ + 0.5)
     overlay_ratio = min(max(overlay_ratio, 0.0), 1.0)
 
-    _, av_latent_prev_tail, _, _, video_latent_prev_head, _, audio_latent_prev_head, _ = _AVLatentSlice(av_latent_prev, -(latent_video_overlay + latent_video_geiru_drop), 0)
+    prev_length = av_latent_prev["samples"].unbind()[0].shape[av_latent_prev["samples"].unbind()[0].ndim - 3]
+    prev_index = prev_length - (latent_video_overlay + latent_video_geiru_drop)
+    prev_index = min(max(prev_index, 0), prev_length)
+    _, av_latent_prev_tail, _, _, video_latent_prev_head, _, audio_latent_prev_head, _ = _AVLatentSlice(av_latent_prev, prev_index, 0)
     _, _, _, _, video_latent_prev_tail, _, audio_latent_prev_tail, _ = _AVLatentSlice(av_latent_prev_tail, latent_video_overlay, 0)
     _, _, _, _, video_latent_next_head, video_latent_next_tail, audio_latent_next_head, audio_latent_next_tail = _AVLatentSlice(av_latent_next, latent_video_overlay, 0)
 
@@ -337,46 +401,84 @@ def _AVLatentConcat(av_latent_prev, av_latent_next, img_overlay, img_geiru_drop,
     
     return av_latent_out, img_overlay, img_geiru_drop, overlay_ratio
 
-def _AVLatentPinnedContext(av_latent, av_latent_prev, audio_latent_locked, img_overlay, img_geiru_drop, overlay_video_mask_noise = 0.0, overlay_audio_mask_noise = 0.0):
+def _AVLatentPinnedContext(av_latent, av_latent_prev, av_latent_next, audio_latent_locked, img_overlay, img_geiru_drop, overlay_video_mask_noise = 0.0, overlay_audio_mask_noise = 0.0):
     img_overlay = max(math.floor((img_overlay - 5) / 17 + 0.5), 0) * 17 + 5
     img_geiru_drop = max(math.floor(img_geiru_drop / 17 + 0.5), 0) * 17
     latent_video_overlay = math.floor((img_overlay - 5) / 17) * 5 + 2
     latent_video_geiru_drop = math.floor(img_geiru_drop / 17) * 5
     latent_audio_overlay = math.floor(img_overlay / _VIDEO_FPS * _AUDIO_HZ + 0.5)
+    latent_audio_overlay_geiru_drop = math.floor((img_overlay + img_geiru_drop) / _VIDEO_FPS * _AUDIO_HZ + 0.5)
     overlay_video_mask_noise = min(max(overlay_video_mask_noise, 0.0), 1.0)
     overlay_audio_mask_noise = min(max(overlay_audio_mask_noise, 0.0), 1.0)
 
+    if av_latent is None or av_latent["samples"].unbind()[0].shape[av_latent["samples"].unbind()[0].ndim - 3] < latent_video_overlay + latent_video_geiru_drop:
+        return av_latent, img_overlay, img_geiru_drop, overlay_video_mask_noise, overlay_audio_mask_noise
+    if av_latent_prev is None or av_latent_prev["samples"].unbind()[0].shape[av_latent_prev["samples"].unbind()[0].ndim - 3] < latent_video_overlay + latent_video_geiru_drop:
+        av_latent_prev = None
+    if av_latent_next is None or av_latent_next["samples"].unbind()[0].shape[av_latent_next["samples"].unbind()[0].ndim - 3] < latent_video_overlay:
+        av_latent_next = None
+    if av_latent_prev is None and av_latent_next is None and audio_latent_locked is None:
+        return av_latent, img_overlay, img_geiru_drop, overlay_video_mask_noise, overlay_audio_mask_noise
+    
+    av_latent_prev_tail = None
+    if av_latent_prev is not None:
+        _, av_latent_prev_tail, _, _, _, _, _, _ = _AVLatentSlice(av_latent_prev, -(latent_video_overlay + latent_video_geiru_drop), 0)
+        av_latent_prev_tail, _, _, _, _, _, _, _ = _AVLatentSlice(av_latent_prev_tail, latent_video_overlay, 0)
+        av_samples_prev_tail = av_latent_prev_tail["samples"].unbind()
+        video_samples_prev_tail = av_samples_prev_tail[0]
+        audio_samples_prev_tail = av_samples_prev_tail[-1]
+        if audio_samples_prev_tail.shape[audio_samples_prev_tail.ndim - 1] != latent_audio_overlay:
+            audio_samples_prev_tail, _ = _Fit_Audio_Samples_By_Length(audio_samples_prev_tail, latent_audio_overlay, audio_samples_prev_tail.ndim - 1)
+            av_latent_prev_tail["samples"] = comfy.nested_tensor.NestedTensor((video_samples_prev_tail, audio_samples_prev_tail))
+
+    av_latent_next_head = None
+    if av_latent_next is not None:
+        av_latent_next_head, _, _, _, _, _, _, _ = _AVLatentSlice(av_latent_next, latent_video_overlay, 0)
+        av_samples_next_head = av_latent_next_head["samples"].unbind()
+        video_samples_next_head = av_samples_next_head[0]
+        audio_samples_next_head = av_samples_next_head[-1]
+        if audio_samples_next_head.shape[audio_samples_next_head.ndim - 1] != latent_audio_overlay:
+            audio_samples_next_head, _ = _Fit_Audio_Samples_By_Length(audio_samples_next_head, latent_audio_overlay, audio_samples_next_head.ndim - 1)
+            av_latent_next_head["samples"] = comfy.nested_tensor.NestedTensor((video_samples_next_head, audio_samples_next_head))
+
+
     av_samples = av_latent["samples"].unbind()
+    video_samples = av_samples[0]
+    audio_samples = av_samples[-1]
     video_samples_frames = av_samples[0].shape[av_samples[0].ndim - 3]
     audio_samples_frames = math.floor((math.ceil((video_samples_frames % 5) / 5) * ((video_samples_frames % 5) * 4  - 3) + math.floor(video_samples_frames / 5) * 17) / _VIDEO_FPS * _AUDIO_HZ + 0.5)
-
-    _, av_latent_prev_tail, _, _, _, _, _, _ = _AVLatentSlice(av_latent_prev, -(latent_video_overlay + latent_video_geiru_drop), 0)
-    _, _, _, _, video_latent_prev_tail, _, audio_latent_prev_tail, _ = _AVLatentSlice(av_latent_prev_tail, latent_video_overlay, 0)
-    latent_video_overlay = min(latent_video_overlay, video_latent_prev_tail["samples"].shape[video_latent_prev_tail["samples"].ndim - 3])
-    latent_audio_overlay = math.floor((math.ceil((latent_video_overlay % 5) / 5) * ((latent_video_overlay % 5) * 4  - 3) + math.floor(latent_video_overlay / 5) * 17) / _VIDEO_FPS * _AUDIO_HZ + 0.5)
-    _, _, _, _, _, video_latent_tail, _, audio_latent_tail = _AVLatentSlice(av_latent, latent_video_overlay, 0)
-    
-    video_samples = torch.cat((video_latent_prev_tail["samples"], video_latent_tail["samples"]), dim=-3)
-    video_noise_mask = torch.ones_like(video_samples[:, :1, :, :1, :1], dtype=torch.float32)
-    video_noise_mask[:, :, :latent_video_overlay] = overlay_video_mask_noise
-    video_noise_mask = video_noise_mask.expand_as(video_samples)
-
-    audio_samples = None
-    if audio_latent_locked is None:
-        audio_samples = torch.cat((audio_latent_prev_tail["samples"], audio_latent_tail["samples"]), dim=-1)
-    else:
-        audio_samples = audio_latent_locked["samples"]
     audio_samples, _ = _Fit_Audio_Samples_By_Length(audio_samples, audio_samples_frames, audio_samples.ndim - 1)
-    audio_noise_mask = torch.ones_like(audio_samples[:, :1, :1, :], dtype=torch.float32)
-    if audio_latent_locked is None:
-        audio_noise_mask[..., :latent_audio_overlay] = overlay_audio_mask_noise
-        # audio_noise_mask[..., :latent_audio_overlay] = torch.linspace(overlay_audio_mask_noise, 1.0, latent_audio_overlay, dtype=torch.float32)
-    else:
-        audio_noise_mask[..., :audio_samples_frames] = overlay_audio_mask_noise
-    audio_noise_mask = audio_noise_mask.expand_as(audio_samples)
-
     av_latent_out = av_latent.copy()
-    av_latent_out["samples"] = comfy.nested_tensor.NestedTensor((video_samples, audio_samples)) 
+    av_latent_out["samples"] = comfy.nested_tensor.NestedTensor((video_samples, audio_samples))
+
+    if av_latent_prev_tail is not None:
+        _, av_latent_mid, _, _, _, _, _, _ = _AVLatentSlice(av_latent_out, latent_video_overlay, 0)
+        av_latent_out, _, _, _ = _AVLatentConcat(av_latent_prev_tail, av_latent_mid, 0, 0)
+    if av_latent_next_head is not None:
+        av_latent_mid, av_latent_mid_tail, _, _, _, _, _, _ = _AVLatentSlice(av_latent_out,  -(latent_video_overlay + latent_video_geiru_drop), 0)
+        _, av_latent_mid_tail, _, _, _, _, _, _ = _AVLatentSlice(av_latent_mid_tail, latent_video_overlay, 0)
+        av_latent_mid_tail, _, _, _ = _AVLatentConcat(av_latent_next_head, av_latent_mid_tail, 0, 0)
+        av_latent_out, _, _, _ = _AVLatentConcat(av_latent_mid, av_latent_mid_tail, 0, 0)
+
+    av_samples_out = av_latent_out["samples"].unbind()
+    video_samples_out = av_samples_out[0]
+    audio_samples_out = av_samples_out[-1]
+    video_noise_mask = torch.ones_like(video_samples_out[:, :1, :, :1, :1], dtype=torch.float32)
+    audio_noise_mask = torch.ones_like(audio_samples_out[:, :1, :1, :], dtype=torch.float32)
+    if av_latent_prev_tail is not None:
+        video_noise_mask[:, :, :latent_video_overlay] = overlay_video_mask_noise
+        audio_noise_mask[..., :latent_audio_overlay] = overlay_audio_mask_noise
+    if av_latent_next_head is not None:
+        video_noise_mask[:, :, (video_samples_frames - latent_video_overlay - latent_video_geiru_drop):(video_samples_frames - latent_video_geiru_drop)] = overlay_video_mask_noise
+        audio_noise_mask[..., (audio_samples_frames - latent_audio_overlay_geiru_drop):(audio_samples_frames - latent_audio_overlay_geiru_drop + latent_audio_overlay)] = overlay_audio_mask_noise
+    if audio_latent_locked is not None:
+        audio_samples_out, _ = _Fit_Audio_Samples_By_Length(audio_latent_locked["samples"], audio_samples_frames, audio_samples_out.ndim - 1)
+        audio_noise_mask[..., :audio_samples_frames] = overlay_audio_mask_noise
+    video_noise_mask = video_noise_mask.expand_as(video_samples_out)
+    audio_noise_mask = audio_noise_mask.expand_as(audio_samples_out)
+
+    # av_latent_out = av_latent.copy()
+    av_latent_out["samples"] = comfy.nested_tensor.NestedTensor((video_samples_out, audio_samples_out)) 
     av_latent_out["noise_mask"] = comfy.nested_tensor.NestedTensor((video_noise_mask, audio_noise_mask))
 
     return av_latent_out, img_overlay, img_geiru_drop, overlay_video_mask_noise, overlay_audio_mask_noise
