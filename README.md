@@ -46,6 +46,7 @@ This node pack provides nodes dedicated to H3.
     - av_latent_prev: The previous AV Latent. Optional.
     - av_latent_next: The next AV Latent. Optional.
     - audio_latent_locked: The encoded audio latent used to lock the audio. This is an optional parameter; if it is not provided, the model generates the audio.
+    - fit_locked_audio_length: Whether to adjust the length of the locked audio to match the video length. Takes effect when audio_latent_locked is not empty. Defaults to False, if the audio is too short, it is continued/extended; if True, silent audio is padded in when the audio is too short, and that audio is locked.
     - img_overlay: Number of overlapping frames. Defaults to 22, minimum 5; the value must satisfy 17n+5.
     - img_geiru_drop: Number of tail frames dropped from the previous AV Latent. Defaults to 0; the value must be a multiple of 17.
     - overlay_video_mask_noise: Mask strength for the video overlapping frames. Defaults to 0.0; recommended range [0.0, 0.1].

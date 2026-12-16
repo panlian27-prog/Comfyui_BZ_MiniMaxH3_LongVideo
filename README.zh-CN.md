@@ -47,6 +47,7 @@
     - av_latent_prev ： 上一个 AV Latent ，可选参数。
     - av_latent_next ： 下一个 AV Latent ，可选参数。
     - audio_latent_locked ： 编码后的音频latent，用于锁定音频，可选参数，若不传此参数，则由模型生成音频。
+    - fit_locked_audio_length : 是否将锁定音频的长度调整到与视频长度一致，仅audio_latent_locked非空时生效。默认为False，音频长度不足时，续写音频；若为True，音频长度不足时，补上无声音频并锁定。
     - img_overlay ： 重叠帧数量，默认值为22，最小值为5，数值符合 17n+5 。
     - img_geiru_drop ： 前一个 AV Latent 的尾帧丢弃数量，默认值为0，数值为17的整数倍。
     - overlay_video_mask_noise ： 视频重叠帧的遮罩强度，默认为0.0，推荐[0.0, 0.1]。
