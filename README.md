@@ -103,3 +103,56 @@ This node pack provides nodes dedicated to H3.
     - filename_prefix: The save path for the video file.
     - video_directory: The directory containing the original video files, as an absolute path.
     - completed_audio: The complete audio (optional), used to replace the original audio of the video.
+
+- **BZ_H3MediaGroupI2V**
+  - Media group for MiniMax H3 I2V. Cannot be mixed with BZ_H3MediaGroupR2V.
+  - Node parameters:
+    - prompt: The prompt.
+    - duration_sec: Effective duration in seconds. Actual duration = effective duration + overlapping frame duration + tail dropped frame duration; the actual duration must be in the range 4-15 seconds.
+    - first_image: The first-frame image. Optional.
+    - last_image: The last-frame image. Optional.
+
+- **BZ_H3MediaGroupR2V**
+  - Media group for MiniMax H3 R2V. Cannot be mixed with BZ_H3MediaGroupI2V.
+  - Node parameters:
+    - prompt: The prompt.
+    - duration_sec: Effective duration in seconds. Actual duration = effective duration + overlapping frame duration + tail dropped frame duration; the actual duration must be in the range 4-15 seconds.
+    - ref_image_[0-9]: List of reference images. Optional.
+    - ref_video_[0-3]: List of image frames from the reference videos. Optional.
+    - ref_video_audio_[0-3]: List of audios from the reference videos. Optional.
+    - ref_audio_[0-3]: List of reference audios. Optional.
+    - ref_image_size_mode: Size mode for reference images: match, max.
+
+- **BZ_H3MediaGroupCombine**
+  - Combines multiple media groups and returns the list of media groups.
+  - Node parameters:
+    - group_[0-100]: List of media groups. Optional.
+
+- **BZ_H3MediaPlanner**
+  - Media planning, similar to a director's console.
+  - Node parameters:
+    - global_video: Global video (image frames). Optional; only effective in R2V mode. It is split into multiple segments according to the durations of the media groups, and each segment corresponds to one media group and occupies the ref_video_0 slot.
+    - global_audio: Global audio. Optional. It is split into multiple segments according to the durations of the media groups, and each segment corresponds to one media group and occupies the ref_audio_0 slot.
+    - global_audio_locked: Whether to lock the global audio. Once locked, the audio is fixed in latent space; commonly used for MV production.
+    - fit_locked_audio_length: Whether to align the audio length with the total length of the output video. If True, silent audio is padded when the audio is too short; if False, the audio is continued (extended) when the audio is too short.
+    - groups: Media groups. At least one media group is required.
+    - fps: Frame rate. MiniMax H3 is fixed at 24.0.
+    - audio_hz: Audio latent frame rate. MiniMax H3 is fixed at 40.0.
+    - video_width: Video width; the value must be a multiple of 32.
+    - video_height: Video height; the value must be a multiple of 32.
+    - img_overlay: Number of overlapping frames. Defaults to 22, minimum 5; the value must satisfy 17n+5.
+    - img_geiru_drop: Number of tail frames dropped from the previous AV Latent. Defaults to 0; the value must be a multiple of 17.
+    - overlay_video_mask_noise: Mask strength for the video overlapping frames. Defaults to 0.0; recommended range [0.0, 0.1].
+    - overlay_audio_mask_noise: Mask strength for the audio overlapping frames. Defaults to 0.0.
+
+- **BZ_H3GetSegmentFromPlanner**
+  - Gets the specified media segment from the media plan.
+  - Node parameters:
+    - planner: The media plan.
+    - segment_index: Index of the media segment (starting from 0).
+
+- **BZ_H3GetSegmentElement**
+  - Gets the specified element from a media segment.
+  - Node parameters:
+    - segment: The media segment.
+    - element: The element (name) in the media segment.
