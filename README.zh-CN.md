@@ -134,13 +134,14 @@
 - **BZ_H3MediaPlanner**
   - 素材规划，类似于导演台。
   - 节点参数如下：
-    - global_video ： 全局视频(图像帧)，可选，只在R2V模式下有效。按素材组的时长切分为多段，每一段对应一个素材组，占据 ref_video_0 槽位。
-    - global_audio ： 全局音频，可选。按素材组的时长切分为多段，每一段对应一个素材组，占据 ref_audio_0 槽位。
-    - global_audio_locked ： 是否锁定全局音频，一旦锁定，会在潜空间固定音频，常用于MV制作。
-    - fit_locked_audio_length ： 是否将音频长度与输出视频的总长度对齐。若为True，则音频长度不足时，补上无声音频；若为False，则音频长度不足时，续写音频。
+    - global_video ： 全局视频(图像帧)，可选，仅在R2V模式下有效。按素材组的时长切分为多段，每一段对应一个素材组，占据 ref_video_0 槽位。
+    - global_audio ： 全局音频，可选，仅在R2V模式下有效。按素材组的时长切分为多段，每一段对应一个素材组，占据 ref_audio_0 槽位。
+    - global_audio_locked ： 是否锁定全局音频，仅在R2V模式下有效。一旦锁定，会在潜空间固定音频，常用于MV制作。
+    - fit_locked_audio_length ： 是否将音频长度与输出视频的总长度对齐，仅在R2V模式下有效。若为True，则音频长度不足时，补上无声音频；若为False，则音频长度不足时，续写音频。
     - groups ： 素材组，至少有一个素材组。
     - fps ： 帧率，MiniMaxH3 恒定为24.0。
     - audio_hz ： 音频潜空间帧率，MiniMaxH3 恒定为40.0。
+    - seed : 随机数种子
     - video_width ： 视频宽度，数值为32的整数倍。
     - video_height ： 视频高度，数值为32的整数倍。
     - img_overlay ： 重叠帧数量，默认值为22，最小值为5，数值符合 17n+5 。

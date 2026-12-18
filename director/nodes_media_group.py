@@ -161,6 +161,7 @@ class BZ_H3MediaPlanner(io.ComfyNode):
 
                 io.Float.Input("fps", display_name="video fps", default=24.0, min=1.0, max=120.0, step=1.0, tooltip="Video Image Frames per second of the output video. Minimax H3 is fixed at 24.0."),
                 io.Float.Input("audio_hz", display_name="audio hz", default=40.0, min=1.0, step=1.0, tooltip="Audio Latent Frames per second of the output video. Minimax H3 is fixed at 40.0."),
+                io.Int.Input("seed", default=0, min=0, max=0xffffffffffffffff, control_after_generate=True),
                 io.Int.Input("video_width", default=480, min=64, max=nodes.MAX_RESOLUTION, step=32),
                 io.Int.Input("video_height", default=864, min=64, max=nodes.MAX_RESOLUTION, step=32),
                                 
@@ -172,19 +173,21 @@ class BZ_H3MediaPlanner(io.ComfyNode):
             outputs=[
                 BZ_H3MediaPlannerData.Output("planner"),
                 io.Int.Output("segments_count"),
+                io.Int.Output("total_frame"),
+                io.Int.Output("seed"),
             ],
         )
 
     @classmethod
     def execute(cls, groups, global_video = None, global_audio = None, global_audio_locked = False, fit_locked_audio_length = False, 
-                fps = 24.0, audio_hz = 40.0, video_width = 480, video_height = 864,
+                fps = 24.0, audio_hz = 40.0, seed = 0, video_width = 480, video_height = 864,
                 img_overlay = 22, img_geiru_drop = 0, overlay_video_mask_noise = 0.0, overlay_audio_mask_noise = 0.0) -> io.NodeOutput:
         fps = float(_VIDEO_FPS)
         audio_hz = float(_AUDIO_HZ)
-        planner, segments_count = _create_media_planner(groups, global_video, global_audio, global_audio_locked, fit_locked_audio_length, 
-                fps, audio_hz, video_width, video_height,
+        planner, segments_count, total_frame = _create_media_planner(groups, global_video, global_audio, global_audio_locked, fit_locked_audio_length, 
+                fps, audio_hz, seed, video_width, video_height,
                 img_overlay, img_geiru_drop, overlay_video_mask_noise, overlay_audio_mask_noise)
-        return io.NodeOutput(planner, segments_count)
+        return io.NodeOutput(planner, segments_count, total_frame, seed)
 
 class BZ_H3GetSegmentFromPlanner(io.ComfyNode):
     @classmethod

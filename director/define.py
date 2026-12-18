@@ -57,9 +57,11 @@ _SEGMENT_ELEMENT_KEYS = [
     "global_audio_locked",
     "fit_locked_audio_length",
 
+    "segment_index",
     "frame_index",
     "frame_count",
-    "actual_duration_sec",    
+    "actual_duration_sec",
+    "seed",
     "video_width",
     "video_height",
     "img_overlay",
@@ -98,6 +100,26 @@ def _autogrow_to_index_map(raw) -> dict[int, object]:
             except ValueError:
                 continue
         out[idx] = val
+    return out
+
+def _fit_autogrow_count(raw, min_count = 0, max_count = -1) -> dict[str, object]:
+    if not raw:
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, object] = {}
+    for key, val in raw.items():
+        if val is None:
+            continue
+        if isinstance(key, int):
+            idx = key
+        else:
+            try:
+                idx = int(str(key).rsplit("_", 1)[-1])
+            except ValueError:
+                continue
+        if idx >= min_count and (max_count < 0 or idx < max_count):
+            out[str(key)] = val
     return out
 
 def _as_image_batch(image: Any) -> torch.Tensor | None:
@@ -171,58 +193,46 @@ def _pack_r2v_group(
     prompt: str = "",
     duration_sec: float = DEFAULT_H3_DURATION_SEC,
     ref_image_size_mode: str = REF_IMAGE_SIZE_MODE_MATCH,
-    ref_images: dict[int, Any] | None = None,
-    ref_videos: dict[int, Any] | None = None,
-    ref_video_audios: dict[int, Any] | None = None,
-    ref_audios: dict[int, Any] | None = None,
+    ref_images: dict[str, Any] | None = None,
+    ref_videos: dict[str, Any] | None = None,
+    ref_video_audios: dict[str, Any] | None = None,
+    ref_audios: dict[str, Any] | None = None,
     **kwargs,
 ) -> dict[str, Any]:
     prompt = (prompt or "").strip()
     duration_sec = float(duration_sec) if duration_sec is not None else DEFAULT_H3_DURATION_SEC
 
-    images: dict[int, torch.Tensor] = {}
-    for idx, img in (ref_images or {}).items():
-        i = int(idx)
-        if i < 0 or i >= MAX_REFERENCE_IMAGES:
-            continue
+    images: dict[str, torch.Tensor] = {}
+    for key, img in (ref_images or {}).items():
         t = _as_image_batch(img)
         if t is None:
             continue
-        # images[i] = t[:1].clone()
-        images[i] = t[:1]
+        # images[key] = t[:1].clone()
+        images[key] = t[:1]
 
-    videos: dict[int, torch.Tensor] = {}
-    for idx, vid in (ref_videos or {}).items():
-        i = int(idx)
-        if i < 0 or i >= MAX_REFERENCE_VIDEOS:
-            continue
+    videos: dict[str, torch.Tensor] = {}
+    for key, vid in (ref_videos or {}).items():
         t = _as_video_frames(vid)
         if t is None:
             continue
-        # videos[i] = t.clone()
-        videos[i] = t
+        # videos[key] = t.clone()
+        videos[key] = t
 
-    v_audios: dict[int, dict] = {}
-    for idx, aud in (ref_video_audios or {}).items():
-        i = int(idx)
-        if i < 0 or i >= MAX_REFERENCE_VIDEOS:
-            continue
+    v_audios: dict[str, dict] = {}
+    for key, aud in (ref_video_audios or {}).items():
         a = _as_audio(aud)
         if a is None:
             continue
         #
-        v_audios[i] = a
+        v_audios[key] = a
 
-    audios: dict[int, dict] = {}
-    for idx, aud in (ref_audios or {}).items():
-        i = int(idx)
-        if i < 0 or i >= MAX_REFERENCE_AUDIOS:
-            continue
+    audios: dict[str, dict] = {}
+    for key, aud in (ref_audios or {}).items():
         a = _as_audio(aud)
         if a is None:
             continue
         #
-        audios[i] = a
+        audios[key] = a
 
     if not prompt and not images and not videos and not audios:
         raise ValueError("H3 Media Group (Reference to Video): provide a prompt and/or at least one reference image, video, or audio.")
@@ -274,10 +284,10 @@ def _make_r2v_group(
     ref_audios=None,
     **kwargs,
 ) -> list[dict[str, Any]]:
-    images = _autogrow_to_index_map(ref_images)
-    videos = _autogrow_to_index_map(ref_videos)
-    v_audios = _autogrow_to_index_map(ref_video_audios)
-    audios = _autogrow_to_index_map(ref_audios)
+    images = _fit_autogrow_count(ref_images, 0, MAX_REFERENCE_IMAGES)
+    videos = _fit_autogrow_count(ref_videos, 0, MAX_REFERENCE_VIDEOS)
+    v_audios = _fit_autogrow_count(ref_video_audios, 0, MAX_REFERENCE_VIDEOS)
+    audios = _fit_autogrow_count(ref_audios, 0, MAX_REFERENCE_AUDIOS)
     group = _pack_r2v_group(
         prompt=prompt,
         duration_sec=duration_sec,
@@ -291,7 +301,7 @@ def _make_r2v_group(
     return [group]
 
 def _combine_groups(groups_map) -> list[dict[str, Any]]:
-    group_index_map = _autogrow_to_index_map(groups_map)
+    group_index_map = _fit_autogrow_count(groups_map)
     keys = list(group_index_map.keys())
     keys.sort()
     groups: list[dict[str, Any]] = []
@@ -315,9 +325,11 @@ def _combine_groups(groups_map) -> list[dict[str, Any]]:
 def _media_group_2_segment(
     *,
     group: dict[str, Any],
+    segment_index: int,
     frame_index: int,
     frame_count: int,
     actual_duration_sec: float,
+    seed: int,
     video_width: int,
     video_height: int,
     img_overlay = 22,
@@ -343,13 +355,17 @@ def _media_group_2_segment(
             duration_sec=group["duration_sec"],
             first_image=group["first_image"],
             last_image=group["last_image"],
+
             global_video_clip = global_video_clip,
             global_audio_clip = global_audio_clip,
             global_audio_locked=global_audio_locked,
             fit_locked_audio_length=fit_locked_audio_length,
+
+            segment_index = segment_index,
             frame_index = frame_index,
             frame_count=frame_count,
             actual_duration_sec = actual_duration_sec,
+            seed = seed,
             video_width=video_width,
             video_height=video_height,
             img_overlay=img_overlay,
@@ -374,13 +390,17 @@ def _media_group_2_segment(
             ref_videos=ref_videos,
             ref_video_audios=ref_video_audios,
             ref_audios=ref_audios,
+
             global_video_clip = global_video_clip,
             global_audio_clip = global_audio_clip,
             global_audio_locked=global_audio_locked,
             fit_locked_audio_length=fit_locked_audio_length,
+            
+            segment_index = segment_index,
             frame_index = frame_index,
             frame_count=frame_count,
             actual_duration_sec = actual_duration_sec,
+            seed = seed,
             video_width=video_width,
             video_height=video_height,
             img_overlay=img_overlay,
@@ -394,8 +414,8 @@ def _media_group_2_segment(
     return segment
 
 def _create_media_planner(groups: list[dict[str, Any]], global_video = None, global_audio = None, global_audio_locked = False, fit_locked_audio_length = False, 
-            fps: float = 24.0, audio_hz: float = 40.0, video_width: int = 480, video_height: int = 864,
-            img_overlay: int = 22, img_geiru_drop: int = 0, overlay_video_mask_noise: float = 0.0, overlay_audio_mask_noise: float = 0.0) -> io.NodeOutput:
+            fps: float = 24.0, audio_hz: float = 40.0, seed = 0, video_width: int = 480, video_height: int = 864,
+            img_overlay: int = 22, img_geiru_drop: int = 0, overlay_video_mask_noise: float = 0.0, overlay_audio_mask_noise: float = 0.0):
     if groups is None or len(groups) == 0:
         raise ValueError("_create_media_planner: at least one media group.")
 
@@ -407,6 +427,7 @@ def _create_media_planner(groups: list[dict[str, Any]], global_video = None, glo
     overlay_audio_mask_noise = min(max(overlay_audio_mask_noise, 0.0), 1.0)
 
     segment_groups = []
+    segment_index = 0
     start_frame_index = 0
     total_frame_index = 0
     for group in groups:
@@ -423,10 +444,10 @@ def _create_media_planner(groups: list[dict[str, Any]], global_video = None, glo
         if global_video is not None:
             global_video_clip = _GetImageFromBatch(global_video, start_index, frame_count)
             _, _, clip_image_count = _GetImageSizeAndCount(global_video_clip)
-            if clip_image_count <= 0:
+            if clip_image_count < 5:
                 global_video_clip = None
             else:
-                clip_image_count = math.ceil((max(clip_image_count, 5) - 5) / 17) * 17 + 5
+                clip_image_count = math.floor((max(clip_image_count, 5) - 5) / 17) * 17 + 5
                 global_video_clip = _FitImageCount(global_video_clip, clip_image_count)
 
         global_audio_clip = None
@@ -441,9 +462,11 @@ def _create_media_planner(groups: list[dict[str, Any]], global_video = None, glo
 
         segment = _media_group_2_segment(
             group=group,
+            segment_index = segment_index,
             frame_index = start_index,
             frame_count=frame_count,
             actual_duration_sec = actual_duration_sec,
+            seed = seed,
             video_width=video_width,
             video_height=video_height,
             img_overlay=img_overlay,
@@ -456,6 +479,7 @@ def _create_media_planner(groups: list[dict[str, Any]], global_video = None, glo
             fit_locked_audio_length=fit_locked_audio_length
         )
         segment_groups.append(segment)
+        segment_index += 1
 
     segment_count = len(segment_groups)
     planner = {
@@ -469,6 +493,7 @@ def _create_media_planner(groups: list[dict[str, Any]], global_video = None, glo
         "fit_locked_audio_length": fit_locked_audio_length,
         "fps": fps,
         "audio_hz": audio_hz,
+        "seed": seed,
         "video_width": video_width,
         "video_height": video_height,
         "img_overlay": img_overlay,
@@ -477,7 +502,7 @@ def _create_media_planner(groups: list[dict[str, Any]], global_video = None, glo
         "overlay_audio_mask_noise": overlay_audio_mask_noise,
     }
 
-    return planner, segment_count
+    return planner, segment_count, total_frame_index
 
 def _get_segment_data_from_planner(planner: dict[str, Any], segment_index: int) -> dict[str, Any]:
     if planner is None:
