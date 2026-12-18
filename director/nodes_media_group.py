@@ -253,6 +253,7 @@ class BZ_H3GetSegmentInfo(io.ComfyNode):
                 io.Int.Output("frame_count"),
                 io.Float.Output("actual_duration_sec"),
                 io.Int.Output("seed"),
+                io.String.Output("prompt"),
                 io.Int.Output("video_width"),
                 io.Int.Output("video_height"),
                 io.Int.Output("img_overlay"),
@@ -270,6 +271,7 @@ class BZ_H3GetSegmentInfo(io.ComfyNode):
         frame_count = segment["frame_count"]
         actual_duration_sec = segment["actual_duration_sec"]
         seed = segment["seed"]
+        prompt = segment["prompt"]
         video_width = segment["video_width"]
         video_height = segment["video_height"]
         img_overlay = segment["img_overlay"]
@@ -278,7 +280,7 @@ class BZ_H3GetSegmentInfo(io.ComfyNode):
         overlay_audio_mask_noise = segment["overlay_audio_mask_noise"]
         overlay_ratio = segment["overlay_ratio"]
         
-        return io.NodeOutput(segment, index, frame_index, frame_count, actual_duration_sec, seed, video_width, video_height, 
+        return io.NodeOutput(segment, index, frame_index, frame_count, actual_duration_sec, seed, prompt, video_width, video_height, 
                              img_overlay, img_geiru_drop, overlay_video_mask_noise, overlay_audio_mask_noise, overlay_ratio)
 
 

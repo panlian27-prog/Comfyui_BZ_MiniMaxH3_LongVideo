@@ -133,9 +133,9 @@ This node pack provides nodes dedicated to H3.
   - Node parameters:
     - global_video: Image frames of the global video. Optional; only effective in R2V mode. It is split into multiple segments according to the durations of the media groups, and each segment corresponds to one media group. When this parameter is effective, it occupies the ref_video_0 slot.
     - global_video_audio: Audio of the global video. Optional. When the global video is effective, it is automatically aligned to the duration of the global video; if it is shorter or empty, silent audio is padded in. It is split into multiple segments according to the durations of the media groups, and each segment corresponds to one media group. When this parameter is effective, it occupies the ref_video_audio_0 slot.
-    - global_audio: Global audio. Optional; only effective in R2V mode. It is split into multiple segments according to the durations of the media groups, and each segment corresponds to one media group. When this parameter is effective, it occupies the ref_audio_0 slot.
-    - global_audio_locked: Whether to lock the global audio; only effective in R2V mode. Once locked, the audio is fixed in latent space; commonly used for MV production.
-    - fit_locked_audio_length: Whether to align the audio length with the total length of the output video; only effective in R2V mode. If True, silent audio is padded when the audio is too short; if False, the audio is continued (extended) when the audio is too short.
+    - global_audio: Global audio. Optional. It is split into multiple segments according to the durations of the media groups, and each segment corresponds to one media group. When this parameter is effective, it occupies the ref_audio_0 slot.
+    - global_audio_locked: Whether to lock the global audio (global_audio). Once locked, the audio is fixed in latent space; commonly used for MV production.
+    - fit_locked_audio_length: Whether to align the length of the global audio (global_audio) with the total length of the output video. If True, silent audio is padded when the audio is too short; if False, the audio is continued (extended) when the audio is too short.
     - groups: Media groups. At least one media group is required.
     - fps: Frame rate. MiniMax H3 is fixed at 24.0.
     - audio_hz: Audio latent frame rate. MiniMax H3 is fixed at 40.0.
@@ -168,7 +168,13 @@ This node pack provides nodes dedicated to H3.
 - **BZ_H3SegmentCondition**
   - Applies conditional encoding to a media segment using MiniMax H3. Outputs: positive, latent, locked_audio_latent.
   - Node parameters:
+    - segment: The media segment.
     - clip: The clip.
     - vae: The video VAE. Optional (required in R2V mode).
     - audio_vae: The audio VAE. Optional (required in R2V mode).
-    - segment: The media segment.
+    - override_settings: Override settings. Modes: keep, override.
+      - keep: Keep the settings from the media plan.
+      - override: Override the settings from the media plan with the following settings.
+        - video_width: Video width; the value must be a multiple of 32.
+        - video_height: Video height; the value must be a multiple of 32.
+        - prompt: The prompt.

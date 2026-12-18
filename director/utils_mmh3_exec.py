@@ -44,15 +44,33 @@ def _encode_segment_conditioning(
     segment_data: dict[str, Any],
     clip,
     vae,
-    audio_vae
+    audio_vae,
+    is_override_settings=False,
+    override_width=0,
+    override_height=0,
+    override_prompt="",
 ):
+    if is_override_settings == True:
+        prompt = override_prompt
+        width = override_width
+        height = override_height
+    else:
+        prompt = segment_data["prompt"]
+        width = segment_data["video_width"]
+        height = segment_data["video_height"]
+    
+    locked_audio_latent = None
+    global_audio_clip = segment_data.get("global_audio_clip", None)
+    global_audio_locked = segment_data.get("global_audio_locked", False)
+    fit_locked_audio_length = segment_data.get("fit_locked_audio_length", False)
+    if global_audio_locked == True and global_audio_clip is not None:
+        locked_audio_latent = _vae_encode_audio(audio_vae, global_audio_clip)
+        
     use_reference = False
     family_mode = segment_data.get("gen_mode_family", "")
     if family_mode == H3_GEN_MODE_FAMILY_R2V:
         use_reference = True
         
-    fit_locked_audio_length = False
-    locked_audio_latent = None
     if use_reference:
         if audio_vae is None:
             raise ValueError("MiniMax H3 reference conditioning requires audio_vae.")
@@ -60,8 +78,6 @@ def _encode_segment_conditioning(
         global_video_clip = segment_data.get("global_video_clip", None)
         global_video_audio_clip = segment_data.get("global_video_audio_clip", None)
         global_audio_clip = segment_data.get("global_audio_clip", None)
-        global_audio_locked = segment_data.get("global_audio_locked", False)
-        fit_locked_audio_length = segment_data.get("fit_locked_audio_length", False)
         ref_videos = segment_data["ref_videos"]
         ref_video_audios = segment_data["ref_video_audios"]
         ref_audios = segment_data["ref_audios"]
@@ -70,14 +86,12 @@ def _encode_segment_conditioning(
             ref_video_audios[REF_VIDEO_AUDIO_KEY_PREFIX + "0"] = global_video_audio_clip
         if global_audio_clip is not None:
             ref_audios[REF_AUDIO_KEY_PREFIX + "0"] = global_audio_clip
-        if global_audio_locked == True and global_audio_clip is not None:
-            locked_audio_latent = _vae_encode_audio(audio_vae, global_audio_clip)
 
         out = MiniMaxH3ReferenceToVideo.execute(
             clip = clip,
-            prompt = segment_data["prompt"],
-            width = segment_data["video_width"],
-            height = segment_data["video_height"],
+            prompt = prompt,
+            width = width,
+            height = height,
             length = segment_data["frame_count"],
             ref_image_size = segment_data["ref_image_size_mode"],
             vae = vae,
@@ -91,9 +105,9 @@ def _encode_segment_conditioning(
         out = MiniMaxH3ImageToVideo.execute(
             clip = clip,
             vae = vae,
-            prompt = segment_data["prompt"],
-            width = segment_data["video_width"],
-            height = segment_data["video_height"],
+            prompt = prompt,
+            width = width,
+            height = height,
             length = segment_data["frame_count"],
             first_frame = segment_data["first_image"],
             last_frame = segment_data["last_image"],

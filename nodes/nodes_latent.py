@@ -18,15 +18,15 @@ class BZ_H3AVLatentInfo(io.ComfyNode):
             ],
             outputs=[
                 io.Latent.Output(display_name="av_latent"),
-                io.Int.Output(display_name="video_batch_size"),
-                io.Int.Output(display_name="video_channels"),
-                io.Int.Output(display_name="video_frames"),
-                io.Int.Output(display_name="video_width"),
-                io.Int.Output(display_name="video_height"),
-                io.Int.Output(display_name="audio_batch_size"),
+                io.Int.Output(display_name="video_latent_batch_size"),
+                io.Int.Output(display_name="video_latent_channels"),
+                io.Int.Output(display_name="video_latent_frames"),
+                io.Int.Output(display_name="video_latent_width"),
+                io.Int.Output(display_name="video_latent_height"),
+                io.Int.Output(display_name="audio_latent_batch_size"),
+                io.Int.Output(display_name="audio_latent_length"),
                 io.Int.Output(display_name="audio_latent_channels"),
                 io.Int.Output(display_name="audio_channels"),
-                io.Int.Output(display_name="audio_length"),
                 io.Mask.Output(display_name="video_noise_mask"),
                 io.Mask.Output(display_name="audio_noise_mask"),
             ],
@@ -35,7 +35,7 @@ class BZ_H3AVLatentInfo(io.ComfyNode):
     @classmethod
     def execute(cls, av_latent) -> io.NodeOutput:
         av_latent, video_batch_size, video_channels, video_frames, video_width, video_height, audio_batch_size, audio_latent_channels, audio_channels, audio_length, video_noise_mask, audio_noise_mask = _GetAVLatentInfo(av_latent)
-        return io.NodeOutput(av_latent, video_batch_size, video_channels, video_frames, video_width, video_height, audio_batch_size, audio_latent_channels, audio_channels, audio_length, video_noise_mask, audio_noise_mask)
+        return io.NodeOutput(av_latent, video_batch_size, video_channels, video_frames, video_width, video_height, audio_batch_size, audio_length, audio_latent_channels, audio_channels, video_noise_mask, audio_noise_mask)
 
 class BZ_H3AVLatentSlice(io.ComfyNode):
     @classmethod

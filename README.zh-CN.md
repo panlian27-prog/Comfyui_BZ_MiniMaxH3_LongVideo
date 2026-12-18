@@ -136,9 +136,9 @@
   - 节点参数如下：
     - global_video ： 全局视频的图像帧，可选，仅在R2V模式下有效。按素材组的时长切分为多段，每一段对应一个素材组。该参数有效时，占据 ref_video_0 槽位。
     - global_video_audio : 全局视频的音频，可选，全局视频有效时，会自动对齐到全局视频的时长，不足或为空时，补上静音音频。按素材组的时长切分为多段，每一段对应一个素材组。该参数有效时，占据 ref_video_audio_0 槽位。
-    - global_audio ： 全局音频，可选，仅在R2V模式下有效。按素材组的时长切分为多段，每一段对应一个素材组。该参数有效时，占据 ref_audio_0 槽位。
-    - global_audio_locked ： 是否锁定全局音频，仅在R2V模式下有效。一旦锁定，会在潜空间固定音频，常用于MV制作。
-    - fit_locked_audio_length ： 是否将音频长度与输出视频的总长度对齐，仅在R2V模式下有效。若为True，则音频长度不足时，补上无声音频；若为False，则音频长度不足时，续写音频。
+    - global_audio ： 全局音频，可选。按素材组的时长切分为多段，每一段对应一个素材组。该参数有效时，占据 ref_audio_0 槽位。
+    - global_audio_locked ： 是否锁定全局音频(global_audio)。一旦锁定，会在潜空间固定音频，常用于MV制作。
+    - fit_locked_audio_length ： 是否将全局音频(global_audio)长度与输出视频的总长度对齐。若为True，则音频长度不足时，补上无声音频；若为False，则音频长度不足时，续写音频。
     - groups ： 素材组，至少有一个素材组。
     - fps ： 帧率，MiniMaxH3 恒定为24.0。
     - audio_hz ： 音频潜空间帧率，MiniMaxH3 恒定为40.0。
@@ -172,7 +172,13 @@
 - **BZ_H3SegmentCondition**
   - 使用 MiniMaxH3 对素材段进行条件编码，输出： positive、latent、locked_audio_latent。
   - 节点参数如下：
+    - segment ： 素材段。
     - clip ： clip。
     - vae ： video vae，可选(R2V 模式时，必选)。
     - audio_vae ： audio vae，可选(R2V 模式时，必选)。
-    - segment ： 素材段。
+    - override_settings : 覆盖设置，可选模式：keep、override。
+      - keep ： 保留素材规划中的设置。
+      - override ： 用下面的设置覆盖素材规划中的设置。
+        - video_width ： 视频宽度，数值为32的整数倍。
+        - video_height ： 视频高度，数值为32的整数倍。
+        - prompt ： 提示词。
