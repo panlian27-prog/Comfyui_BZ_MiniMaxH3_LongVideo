@@ -1,0 +1,103 @@
+import math
+from typing import Any
+
+import comfy.audio
+from comfy_extras.nodes_minimax_h3 import (
+    MiniMaxH3ImageToVideo,
+    MiniMaxH3ReferenceToVideo,
+    )
+
+from .utils_media_group import (
+    H3_GEN_MODE_FAMILY_R2V,
+    H3_GEN_MODE_FAMILY_I2V,
+    REF_AUDIO_KEY_PREFIX,
+    REF_VIDEO_KEY_PREFIX,
+    REF_VIDEO_AUDIO_KEY_PREFIX,
+    )
+
+
+def _unpack_positive_latent(out):
+    args = None
+    if hasattr(out, "args"):
+        args = out.args
+    elif isinstance(out, (tuple, list)):
+        args = out
+    if args and len(args) >= 2:
+        return args[0], args[1]
+    raise RuntimeError(f"MiniMax H3 conditioning returned unexpected output: {type(out)!r}")
+
+def _vae_encode_audio(vae, audio):
+    if audio is None:
+        raise ValueError("VAEEncodeAudio: input audio is None (source video may have no audio track).")
+    sample_rate = audio["sample_rate"]
+    vae_sample_rate = getattr(vae, "audio_sample_rate", 44100)
+    if vae_sample_rate != sample_rate:
+        waveform = comfy.audio.resample(audio["waveform"], sample_rate, vae_sample_rate)
+    else:
+        waveform = audio["waveform"]
+
+    t = vae.encode(waveform.movedim(1, -1))
+    return {"samples": t}
+
+def _encode_segment_conditioning(
+    *,
+    segment_data: dict[str, Any],
+    clip,
+    vae,
+    audio_vae
+):
+    use_reference = False
+    family_mode = segment_data.get("gen_mode_family", "")
+    if family_mode == H3_GEN_MODE_FAMILY_R2V:
+        use_reference = True
+        
+    fit_locked_audio_length = False
+    locked_audio_latent = None
+    if use_reference:
+        if audio_vae is None:
+            raise ValueError("MiniMax H3 reference conditioning requires audio_vae.")
+        
+        global_video_clip = segment_data.get("global_video_clip", None)
+        global_video_audio_clip = segment_data.get("global_video_audio_clip", None)
+        global_audio_clip = segment_data.get("global_audio_clip", None)
+        global_audio_locked = segment_data.get("global_audio_locked", False)
+        fit_locked_audio_length = segment_data.get("fit_locked_audio_length", False)
+        ref_videos = segment_data["ref_videos"]
+        ref_video_audios = segment_data["ref_video_audios"]
+        ref_audios = segment_data["ref_audios"]
+        if global_video_clip is not None:
+            ref_videos[REF_VIDEO_KEY_PREFIX + "0"] = global_video_clip
+            ref_video_audios[REF_VIDEO_AUDIO_KEY_PREFIX + "0"] = global_video_audio_clip
+        if global_audio_clip is not None:
+            ref_audios[REF_AUDIO_KEY_PREFIX + "0"] = global_audio_clip
+        if global_audio_locked == True and global_audio_clip is not None:
+            locked_audio_latent = _vae_encode_audio(audio_vae, global_audio_clip)
+
+        out = MiniMaxH3ReferenceToVideo.execute(
+            clip = clip,
+            prompt = segment_data["prompt"],
+            width = segment_data["video_width"],
+            height = segment_data["video_height"],
+            length = segment_data["frame_count"],
+            ref_image_size = segment_data["ref_image_size_mode"],
+            vae = vae,
+            audio_vae = audio_vae,
+            ref_images = segment_data["ref_images"],
+            ref_videos = ref_videos,
+            ref_video_audios = ref_video_audios,
+            ref_audios = ref_audios,
+        )
+    else:
+        out = MiniMaxH3ImageToVideo.execute(
+            clip = clip,
+            vae = vae,
+            prompt = segment_data["prompt"],
+            width = segment_data["video_width"],
+            height = segment_data["video_height"],
+            length = segment_data["frame_count"],
+            first_frame = segment_data["first_image"],
+            last_frame = segment_data["last_image"],
+        )
+
+    positive, latent = _unpack_positive_latent(out)
+    return positive, latent, locked_audio_latent, fit_locked_audio_length

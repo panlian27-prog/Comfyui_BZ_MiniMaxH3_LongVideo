@@ -131,8 +131,9 @@ This node pack provides nodes dedicated to H3.
 - **BZ_H3MediaPlanner**
   - Media planning, similar to a director's console.
   - Node parameters:
-    - global_video: Global video (image frames). Optional; only effective in R2V mode. It is split into multiple segments according to the durations of the media groups, and each segment corresponds to one media group and occupies the ref_video_0 slot.
-    - global_audio: Global audio. Optional; only effective in R2V mode. It is split into multiple segments according to the durations of the media groups, and each segment corresponds to one media group and occupies the ref_audio_0 slot.
+    - global_video: Image frames of the global video. Optional; only effective in R2V mode. It is split into multiple segments according to the durations of the media groups, and each segment corresponds to one media group. When this parameter is effective, it occupies the ref_video_0 slot.
+    - global_video_audio: Audio of the global video. Optional. When the global video is effective, it is automatically aligned to the duration of the global video; if it is shorter or empty, silent audio is padded in. It is split into multiple segments according to the durations of the media groups, and each segment corresponds to one media group. When this parameter is effective, it occupies the ref_video_audio_0 slot.
+    - global_audio: Global audio. Optional; only effective in R2V mode. It is split into multiple segments according to the durations of the media groups, and each segment corresponds to one media group. When this parameter is effective, it occupies the ref_audio_0 slot.
     - global_audio_locked: Whether to lock the global audio; only effective in R2V mode. Once locked, the audio is fixed in latent space; commonly used for MV production.
     - fit_locked_audio_length: Whether to align the audio length with the total length of the output video; only effective in R2V mode. If True, silent audio is padded when the audio is too short; if False, the audio is continued (extended) when the audio is too short.
     - groups: Media groups. At least one media group is required.
@@ -145,6 +146,7 @@ This node pack provides nodes dedicated to H3.
     - img_geiru_drop: Number of tail frames dropped from the previous AV Latent. Defaults to 0; the value must be a multiple of 17.
     - overlay_video_mask_noise: Mask strength for the video overlapping frames. Defaults to 0.0; recommended range [0.0, 0.1].
     - overlay_audio_mask_noise: Mask strength for the audio overlapping frames. Defaults to 0.0.
+    - overlay_ratio: Blending coefficient for the overlapping frames when merging AV Latents. Defaults to 1.0.
 
 - **BZ_H3GetSegmentFromPlanner**
   - Gets the specified media segment from the media plan.
@@ -157,3 +159,16 @@ This node pack provides nodes dedicated to H3.
   - Node parameters:
     - segment: The media segment.
     - element: The element (name) in the media segment.
+
+- **BZ_H3GetSegmentInfo**
+  - Retrieves some related information about a media segment.
+  - Node parameters:
+    - segment: The media segment.
+
+- **BZ_H3SegmentCondition**
+  - Applies conditional encoding to a media segment using MiniMax H3. Outputs: positive, latent, locked_audio_latent.
+  - Node parameters:
+    - clip: The clip.
+    - vae: The video VAE. Optional (required in R2V mode).
+    - audio_vae: The audio VAE. Optional (required in R2V mode).
+    - segment: The media segment.

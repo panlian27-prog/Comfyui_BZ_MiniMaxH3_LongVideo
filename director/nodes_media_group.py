@@ -3,7 +3,7 @@ from comfy_api.latest import io
 
 from ..utils.define_utils import _VIDEO_FPS, _AUDIO_HZ
 
-from .define import (
+from .utils_media_group import (
     MAX_REFERENCE_IMAGES, 
     REF_IMAGE_KEY_PREFIX, 
     MAX_REFERENCE_AUDIOS, 
@@ -149,11 +149,12 @@ class BZ_H3MediaPlanner(io.ComfyNode):
     def define_schema(cls):
         return io.Schema(
             node_id="BZ_H3MediaPlanner",
-            search_aliases=["Media Planner", "Media Plan"],
+            search_aliases=["Media Planner", "Create Media Planner"],
             display_name="BZ_H3MediaPlanner",
             category = "BZ_H3LongVideo/Media",
             inputs=[
                 io.Image.Input("global_video", optional=True, tooltip="Global video frames (IMAGE batch). Optional. If not empty, Used the first video slot(ref_video_0), Slice according to the duration of the media groups. ",),
+                io.Audio.Input("global_video_audio", optional=True, tooltip="Global video audio. Optional. If it is empty and the global video is not empty, it will be silent according to the global video duration. If not empty, Used the first video_audio slot(ref_video_audio_0)",),
                 io.Audio.Input("global_audio", optional=True, tooltip="Global audio. Optional. If not empty, Used the first audio slot(ref_audio_0), Slice according to the duration of the media groups.",),
                 io.Boolean.Input("global_audio_locked", default=False, tooltip="Whether to lock the global audio, commonly used for MV. Defaults to False."),
                 io.Boolean.Input("fit_locked_audio_length", default=False, tooltip="Whether to adjust the length of the locked audio to match the video length. Takes effect when locked global audio is not empty. Defaults to False, if the audio is too short, it is continued/extended; if True, silent audio is padded in when the audio is too short, and that audio is locked."),
@@ -169,6 +170,7 @@ class BZ_H3MediaPlanner(io.ComfyNode):
                 io.Int.Input("img_geiru_drop", default=0, min=0, max=nodes.MAX_RESOLUTION, step=17, tooltip = "Number of tail frames dropped from the previous AV Latent. Defaults to 0; the value must be a multiple of 17."),
                 io.Float.Input("overlay_video_mask_noise", default=0.0, min=0.0, max=1.0, step=0.001, tooltip="Mask strength for the video overlapping frames. Defaults to 0.0; recommended range [0.0, 0.1]."),
                 io.Float.Input("overlay_audio_mask_noise", default=0.0, min=0.0, max=1.0, step=0.001, tooltip="Mask strength for the audio overlapping frames. Defaults to 0.0."),
+                io.Float.Input("overlay_ratio", default=1.0, min=0.0, max=1.0, step=0.001, tooltip="The blending coefficient of overlapping frames when merging AV Latent. The default value is 1.0."),
             ],
             outputs=[
                 BZ_H3MediaPlannerData.Output("planner"),
@@ -179,14 +181,14 @@ class BZ_H3MediaPlanner(io.ComfyNode):
         )
 
     @classmethod
-    def execute(cls, groups, global_video = None, global_audio = None, global_audio_locked = False, fit_locked_audio_length = False, 
+    def execute(cls, groups, global_video = None, global_video_audio = None, global_audio = None, global_audio_locked = False, fit_locked_audio_length = False, 
                 fps = 24.0, audio_hz = 40.0, seed = 0, video_width = 480, video_height = 864,
-                img_overlay = 22, img_geiru_drop = 0, overlay_video_mask_noise = 0.0, overlay_audio_mask_noise = 0.0) -> io.NodeOutput:
+                img_overlay = 22, img_geiru_drop = 0, overlay_video_mask_noise = 0.0, overlay_audio_mask_noise = 0.0, overlay_ratio = 1.0) -> io.NodeOutput:
         fps = float(_VIDEO_FPS)
         audio_hz = float(_AUDIO_HZ)
-        planner, segments_count, total_frame = _create_media_planner(groups, global_video, global_audio, global_audio_locked, fit_locked_audio_length, 
+        planner, segments_count, total_frame = _create_media_planner(groups, global_video, global_video_audio, global_audio, global_audio_locked, fit_locked_audio_length, 
                 fps, audio_hz, seed, video_width, video_height,
-                img_overlay, img_geiru_drop, overlay_video_mask_noise, overlay_audio_mask_noise)
+                img_overlay, img_geiru_drop, overlay_video_mask_noise, overlay_audio_mask_noise, overlay_ratio)
         return io.NodeOutput(planner, segments_count, total_frame, seed)
 
 class BZ_H3GetSegmentFromPlanner(io.ComfyNode):
@@ -194,7 +196,7 @@ class BZ_H3GetSegmentFromPlanner(io.ComfyNode):
     def define_schema(cls):
         return io.Schema(
             node_id="BZ_H3GetSegmentFromPlanner",
-            search_aliases=["Segment From Planner"],
+            search_aliases=["Segment From Planner", "Get Segment From Planner"],
             display_name="BZ_H3GetSegmentFromPlanner",
             category = "BZ_H3LongVideo/Media",
             inputs=[
@@ -216,7 +218,7 @@ class BZ_H3GetSegmentElement(io.ComfyNode):
     def define_schema(cls):
         return io.Schema(
             node_id="BZ_H3GetSegmentElement",
-            search_aliases=["Segment Element"],
+            search_aliases=["Segment Element", "Get Segment Element"],
             display_name="BZ_H3GetSegmentElement",
             category = "BZ_H3LongVideo/Media",
             inputs=[
@@ -233,6 +235,52 @@ class BZ_H3GetSegmentElement(io.ComfyNode):
         element_value = _get_segment_element_from_segment_data(segment, element)
         return io.NodeOutput(element_value)
 
+class BZ_H3GetSegmentInfo(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="BZ_H3GetSegmentInfo",
+            search_aliases=["Segment Information", "Get Segment Information"],
+            display_name="BZ_H3GetSegmentInfo",
+            category = "BZ_H3LongVideo/Media",
+            inputs=[
+                BZ_H3MediaSegmentData.Input("segment"),
+            ],
+            outputs=[
+                BZ_H3MediaSegmentData.Output("segment"),
+                io.Int.Output("segment_index"),
+                io.Int.Output("frame_index"),
+                io.Int.Output("frame_count"),
+                io.Float.Output("actual_duration_sec"),
+                io.Int.Output("seed"),
+                io.Int.Output("video_width"),
+                io.Int.Output("video_height"),
+                io.Int.Output("img_overlay"),
+                io.Int.Output("img_geiru_drop"),
+                io.Float.Output("overlay_video_mask_noise"),
+                io.Float.Output("overlay_audio_mask_noise"),
+                io.Float.Output("overlay_ratio"),
+            ],
+        )
+
+    @classmethod
+    def execute(cls, segment) -> io.NodeOutput:
+        index = segment["segment_index"]
+        frame_index = segment["frame_index"]
+        frame_count = segment["frame_count"]
+        actual_duration_sec = segment["actual_duration_sec"]
+        seed = segment["seed"]
+        video_width = segment["video_width"]
+        video_height = segment["video_height"]
+        img_overlay = segment["img_overlay"]
+        img_geiru_drop = segment["img_geiru_drop"]
+        overlay_video_mask_noise = segment["overlay_video_mask_noise"]
+        overlay_audio_mask_noise = segment["overlay_audio_mask_noise"]
+        overlay_ratio = segment["overlay_ratio"]
+        
+        return io.NodeOutput(segment, index, frame_index, frame_count, actual_duration_sec, seed, video_width, video_height, 
+                             img_overlay, img_geiru_drop, overlay_video_mask_noise, overlay_audio_mask_noise, overlay_ratio)
+
 
 NODE_CLASS_MAPPINGS = {
     "BZ_H3MediaGroupI2V": BZ_H3MediaGroupI2V,
@@ -241,6 +289,7 @@ NODE_CLASS_MAPPINGS = {
     "BZ_H3MediaPlanner": BZ_H3MediaPlanner,
     "BZ_H3GetSegmentFromPlanner": BZ_H3GetSegmentFromPlanner,
     "BZ_H3GetSegmentElement": BZ_H3GetSegmentElement,
+    "BZ_H3GetSegmentInfo": BZ_H3GetSegmentInfo,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -250,4 +299,5 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BZ_H3MediaPlanner": "BZ_H3MediaPlanner",
     "BZ_H3GetSegmentFromPlanner": "BZ_H3GetSegmentFromPlanner",
     "BZ_H3GetSegmentElement": "BZ_H3GetSegmentElement",
+    "BZ_H3GetSegmentInfo": "BZ_H3GetSegmentInfo",
 }

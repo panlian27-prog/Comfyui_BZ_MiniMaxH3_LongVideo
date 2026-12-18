@@ -1,6 +1,7 @@
 import math
 from typing import Any
 import torch
+
 from comfy_api.latest import io
 
 from ..utils.audio_utils import _GetAudioLength, _CreateEmptyAudio, _TrimAudioDuration, _FitAudioLength
@@ -53,6 +54,7 @@ _SEGMENT_ELEMENT_KEYS = [
     "ref_audios",
 
     "global_video_clip",
+    "global_video_audio_clip",
     "global_audio_clip",
     "global_audio_locked",
     "fit_locked_audio_length",
@@ -68,6 +70,7 @@ _SEGMENT_ELEMENT_KEYS = [
     "img_geiru_drop",
     "overlay_video_mask_noise",
     "overlay_audio_mask_noise",
+    "overlay_ratio",
 ]
 
 
@@ -336,7 +339,9 @@ def _media_group_2_segment(
     img_geiru_drop = 0,
     overlay_video_mask_noise = 0.0,
     overlay_audio_mask_noise = 0.0,
+    overlay_ratio = 1.0,
     global_video_clip = None,
+    global_video_audio_clip = None,
     global_audio_clip = None,
     global_audio_locked = False,
     fit_locked_audio_length = False
@@ -357,6 +362,7 @@ def _media_group_2_segment(
             last_image=group["last_image"],
 
             global_video_clip = global_video_clip,
+            global_video_audio_clip = global_video_audio_clip,
             global_audio_clip = global_audio_clip,
             global_audio_locked=global_audio_locked,
             fit_locked_audio_length=fit_locked_audio_length,
@@ -372,16 +378,13 @@ def _media_group_2_segment(
             img_geiru_drop=img_geiru_drop,
             overlay_video_mask_noise=overlay_video_mask_noise,
             overlay_audio_mask_noise=overlay_audio_mask_noise,
+            overlay_ratio = overlay_ratio,
         )
     elif family_mode == H3_GEN_MODE_FAMILY_R2V:
         ref_images = group["ref_images"].copy()
         ref_videos = group["ref_videos"].copy()
         ref_video_audios = group["ref_video_audios"].copy()
         ref_audios = group["ref_audios"].copy()
-        #if global_video_clip is not None:
-        #    ref_videos[0] = global_video_clip
-        #if global_audio_clip is not None:
-        #    ref_audios[0] = global_audio_clip
         segment = _pack_r2v_group(
             prompt=group["prompt"],
             duration_sec=group["duration_sec"],
@@ -392,6 +395,7 @@ def _media_group_2_segment(
             ref_audios=ref_audios,
 
             global_video_clip = global_video_clip,
+            global_video_audio_clip = global_video_audio_clip,
             global_audio_clip = global_audio_clip,
             global_audio_locked=global_audio_locked,
             fit_locked_audio_length=fit_locked_audio_length,
@@ -407,15 +411,16 @@ def _media_group_2_segment(
             img_geiru_drop=img_geiru_drop,
             overlay_video_mask_noise=overlay_video_mask_noise,
             overlay_audio_mask_noise=overlay_audio_mask_noise,
+            overlay_ratio = overlay_ratio,
         )
     else:
         raise ValueError(f"_media_group_2_segment: unknown media group family: {family_mode}.")
         
     return segment
 
-def _create_media_planner(groups: list[dict[str, Any]], global_video = None, global_audio = None, global_audio_locked = False, fit_locked_audio_length = False, 
+def _create_media_planner(groups: list[dict[str, Any]], global_video = None, global_video_audio = None, global_audio = None, global_audio_locked = False, fit_locked_audio_length = False, 
             fps: float = 24.0, audio_hz: float = 40.0, seed = 0, video_width: int = 480, video_height: int = 864,
-            img_overlay: int = 22, img_geiru_drop: int = 0, overlay_video_mask_noise: float = 0.0, overlay_audio_mask_noise: float = 0.0):
+            img_overlay: int = 22, img_geiru_drop: int = 0, overlay_video_mask_noise: float = 0.0, overlay_audio_mask_noise: float = 0.0, overlay_ratio = 1.0):
     if groups is None or len(groups) == 0:
         raise ValueError("_create_media_planner: at least one media group.")
 
@@ -425,6 +430,30 @@ def _create_media_planner(groups: list[dict[str, Any]], global_video = None, glo
     img_geiru_drop = max(math.floor(img_geiru_drop / 17 + 0.5), 0) * 17
     overlay_video_mask_noise = min(max(overlay_video_mask_noise, 0.0), 1.0)
     overlay_audio_mask_noise = min(max(overlay_audio_mask_noise, 0.0), 1.0)
+    overlay_ratio = min(max(overlay_ratio, 0.0), 1.0)
+
+    family_mode = groups[0].get("gen_mode_family", "")
+    if family_mode == H3_GEN_MODE_FAMILY_R2V:
+        if global_video is not None and global_video.shape[0] >= 5:
+            global_video_duration = global_video.shape[0] / fps
+            if global_video_audio is None:
+                global_video_audio = _CreateEmptyAudio(global_video_duration)
+            else:
+                global_video_audio = _FitAudioLength(global_video_audio, global_video_duration)
+        else:
+            global_video = None
+            global_video_audio = None
+        global_audio_duration = _GetAudioLength(global_audio)
+        if global_audio_duration <= 0:
+            global_audio = None
+    else:
+        global_video = None
+        global_video_audio = None
+        global_audio = None
+
+    if global_audio is None:
+        global_audio_locked = False
+        fit_locked_audio_length = False
 
     segment_groups = []
     segment_index = 0
@@ -441,14 +470,19 @@ def _create_media_planner(groups: list[dict[str, Any]], global_video = None, glo
         audio_duration = math.floor(actual_duration_sec * audio_hz + 0.5) / audio_hz
 
         global_video_clip = None
+        global_video_audio_clip = None
         if global_video is not None:
             global_video_clip = _GetImageFromBatch(global_video, start_index, frame_count)
             _, _, clip_image_count = _GetImageSizeAndCount(global_video_clip)
             if clip_image_count < 5:
                 global_video_clip = None
+                global_video_audio_clip = None
             else:
                 clip_image_count = math.floor((max(clip_image_count, 5) - 5) / 17) * 17 + 5
                 global_video_clip = _FitImageCount(global_video_clip, clip_image_count)
+                t_start = math.floor(start_index / fps * audio_hz + 0.5) / audio_hz
+                t_duration = math.floor(clip_image_count / fps * audio_hz + 0.5) / audio_hz
+                global_video_audio_clip = _TrimAudioDuration(global_video_audio, t_start, t_duration)
 
         global_audio_clip = None
         if global_audio is not None:
@@ -466,6 +500,7 @@ def _create_media_planner(groups: list[dict[str, Any]], global_video = None, glo
             frame_index = start_index,
             frame_count=frame_count,
             actual_duration_sec = actual_duration_sec,
+
             seed = seed,
             video_width=video_width,
             video_height=video_height,
@@ -473,7 +508,10 @@ def _create_media_planner(groups: list[dict[str, Any]], global_video = None, glo
             img_geiru_drop=img_geiru_drop,
             overlay_video_mask_noise=overlay_video_mask_noise,
             overlay_audio_mask_noise=overlay_audio_mask_noise,
+            overlay_ratio=overlay_ratio,
+
             global_video_clip=global_video_clip,
+            global_video_audio_clip=global_video_audio_clip,
             global_audio_clip=global_audio_clip,
             global_audio_locked=global_audio_locked,
             fit_locked_audio_length=fit_locked_audio_length
@@ -515,3 +553,4 @@ def _get_segment_element_from_segment_data(segment_data: dict[str, Any], key: st
     if segment_data is None:
         raise ValueError("_get_segment_element_from_segment_data: segment_data is None.")
     return segment_data[key]
+

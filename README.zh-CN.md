@@ -134,8 +134,9 @@
 - **BZ_H3MediaPlanner**
   - 素材规划，类似于导演台。
   - 节点参数如下：
-    - global_video ： 全局视频(图像帧)，可选，仅在R2V模式下有效。按素材组的时长切分为多段，每一段对应一个素材组，占据 ref_video_0 槽位。
-    - global_audio ： 全局音频，可选，仅在R2V模式下有效。按素材组的时长切分为多段，每一段对应一个素材组，占据 ref_audio_0 槽位。
+    - global_video ： 全局视频的图像帧，可选，仅在R2V模式下有效。按素材组的时长切分为多段，每一段对应一个素材组。该参数有效时，占据 ref_video_0 槽位。
+    - global_video_audio : 全局视频的音频，可选，全局视频有效时，会自动对齐到全局视频的时长，不足或为空时，补上静音音频。按素材组的时长切分为多段，每一段对应一个素材组。该参数有效时，占据 ref_video_audio_0 槽位。
+    - global_audio ： 全局音频，可选，仅在R2V模式下有效。按素材组的时长切分为多段，每一段对应一个素材组。该参数有效时，占据 ref_audio_0 槽位。
     - global_audio_locked ： 是否锁定全局音频，仅在R2V模式下有效。一旦锁定，会在潜空间固定音频，常用于MV制作。
     - fit_locked_audio_length ： 是否将音频长度与输出视频的总长度对齐，仅在R2V模式下有效。若为True，则音频长度不足时，补上无声音频；若为False，则音频长度不足时，续写音频。
     - groups ： 素材组，至少有一个素材组。
@@ -148,6 +149,7 @@
     - img_geiru_drop ： 前一个 AV Latent 的尾帧丢弃数量，默认值为0，数值为17的整数倍。
     - overlay_video_mask_noise ： 视频重叠帧的遮罩强度，默认为0.0，推荐[0.0, 0.1]。
     - overlay_audio_mask_noise ： 音频重叠帧的遮罩强度，默认为0.0。
+    - overlay_ratio ： 合并 AV Latent 时，重叠帧的混合系数，默认为1.0。
 
 - **BZ_H3GetSegmentFromPlanner**
   - 从素材规划中获取指定素材段。
@@ -160,3 +162,17 @@
   - 节点参数如下：
     - segment ： 素材段。
     - element ： 素材段中的元素（名）。
+
+- **BZ_H3GetSegmentInfo**
+  - 从获取素材段的部分相关信息。
+  - 节点参数如下：
+    - segment ： 素材段。
+
+
+- **BZ_H3SegmentCondition**
+  - 使用 MiniMaxH3 对素材段进行条件编码，输出： positive、latent、locked_audio_latent。
+  - 节点参数如下：
+    - clip ： clip。
+    - vae ： video vae，可选(R2V 模式时，必选)。
+    - audio_vae ： audio vae，可选(R2V 模式时，必选)。
+    - segment ： 素材段。
