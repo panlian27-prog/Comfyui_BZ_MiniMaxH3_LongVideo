@@ -10,6 +10,7 @@ from comfy_extras.nodes_minimax_h3 import (
 from .utils_media_group import (
     H3_GEN_MODE_FAMILY_R2V,
     H3_GEN_MODE_FAMILY_I2V,
+    REF_IMAGE_KEY_PREFIX,
     REF_AUDIO_KEY_PREFIX,
     REF_VIDEO_KEY_PREFIX,
     REF_VIDEO_AUDIO_KEY_PREFIX,
@@ -74,18 +75,26 @@ def _encode_segment_conditioning(
     if use_reference:
         if audio_vae is None:
             raise ValueError("MiniMax H3 reference conditioning requires audio_vae.")
-        
-        global_video_clip = segment_data.get("global_video_clip", None)
-        global_video_audio_clip = segment_data.get("global_video_audio_clip", None)
-        global_audio_clip = segment_data.get("global_audio_clip", None)
-        ref_videos = segment_data["ref_videos"]
-        ref_video_audios = segment_data["ref_video_audios"]
-        ref_audios = segment_data["ref_audios"]
-        if global_video_clip is not None:
-            ref_videos[REF_VIDEO_KEY_PREFIX + "0"] = global_video_clip
-            ref_video_audios[REF_VIDEO_AUDIO_KEY_PREFIX + "0"] = global_video_audio_clip
-        if global_audio_clip is not None:
-            ref_audios[REF_AUDIO_KEY_PREFIX + "0"] = global_audio_clip
+
+        ref_images = {}
+        ref_images_list = [] if segment_data["ref_images"] is None else segment_data["ref_images"]
+        for i in range(len(ref_images_list)):
+            ref_images[f"{REF_IMAGE_KEY_PREFIX}{i}"] = ref_images_list[i]
+
+        ref_videos = {}
+        ref_videos_list = [] if segment_data["ref_videos"] is None else segment_data["ref_videos"]
+        for i in range(len(ref_videos_list)):
+            ref_videos[f"{REF_VIDEO_KEY_PREFIX}{i}"] = ref_videos_list[i]
+            
+        ref_video_audios = {}
+        ref_video_audios_list = [] if segment_data["ref_video_audios"] is None else segment_data["ref_video_audios"]
+        for i in range(len(ref_video_audios_list)):
+            ref_video_audios[f"{REF_VIDEO_AUDIO_KEY_PREFIX}{i}"] = ref_video_audios_list[i]
+
+        ref_audios = {}
+        ref_audios_list = [] if segment_data["ref_audios"] is None else segment_data["ref_audios"]
+        for i in range(len(ref_audios_list)):
+            ref_audios[f"{REF_AUDIO_KEY_PREFIX}{i}"] = ref_audios_list[i]
 
         out = MiniMaxH3ReferenceToVideo.execute(
             clip = clip,
@@ -96,7 +105,7 @@ def _encode_segment_conditioning(
             ref_image_size = segment_data["ref_image_size_mode"],
             vae = vae,
             audio_vae = audio_vae,
-            ref_images = segment_data["ref_images"],
+            ref_images = ref_images,
             ref_videos = ref_videos,
             ref_video_audios = ref_video_audios,
             ref_audios = ref_audios,

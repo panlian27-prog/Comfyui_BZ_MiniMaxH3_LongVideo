@@ -86,30 +86,12 @@ def _infer_i2v_mode(first_image, last_image) -> str:
         return H3_GEN_MODE_I2V
     return H3_GEN_MODE_T2V
 
-def _autogrow_to_index_map(raw) -> dict[int, object]:
-    if not raw:
-        return {}
-    if not isinstance(raw, dict):
-        return {}
-    out: dict[int, object] = {}
-    for key, val in raw.items():
-        if val is None:
-            continue
-        if isinstance(key, int):
-            idx = key
-        else:
-            try:
-                idx = int(str(key).rsplit("_", 1)[-1])
-            except ValueError:
-                continue
-        out[idx] = val
-    return out
-
 def _fit_autogrow_count(raw, min_count = 0, max_count = -1) -> dict[str, object]:
     if not raw:
         return {}
     if not isinstance(raw, dict):
         return {}
+    
     out: dict[str, object] = {}
     for key, val in raw.items():
         if val is None:
@@ -124,6 +106,18 @@ def _fit_autogrow_count(raw, min_count = 0, max_count = -1) -> dict[str, object]
         if idx >= min_count and (max_count < 0 or idx < max_count):
             out[str(key)] = val
     return out
+
+def _dict_to_list_sort(raw: dict) -> list:
+    if not raw:
+        return []
+    if not isinstance(raw, dict):
+        return []
+    sort_list = []
+    keys = list(raw.keys())
+    keys.sort()
+    for key in keys:
+        sort_list.append(raw[key])
+    return sort_list
 
 def _as_image_batch(image: Any) -> torch.Tensor | None:
     if image is None:
@@ -151,11 +145,9 @@ def _as_video_frames(video: Any) -> torch.Tensor | None:
 
 
 def _as_audio(audio: Any) -> dict | None:
-    if audio is None or not isinstance(audio, dict):
+    if audio is None or audio["waveform"] is None or audio["sample_rate"] is None:
         return None
-    if audio.get("waveform") is None:
-        return None
-    return audio
+    return {"waveform" : audio["waveform"], "sample_rate" : audio["sample_rate"]}
 
 def _pack_i2v_group(
     *,
@@ -181,10 +173,10 @@ def _pack_i2v_group(
         "duration_sec": duration_sec,
         "first_image": first_image,
         "last_image": last_image,
-        "ref_images": {},
-        "ref_videos": {},
-        "ref_video_audios": {},
-        "ref_audios": {},
+        "ref_images": [],
+        "ref_videos": [],
+        "ref_video_audios": [],
+        "ref_audios": [],
     }
     if kwargs is not None:
         group.update(kwargs)
@@ -196,46 +188,44 @@ def _pack_r2v_group(
     prompt: str = "",
     duration_sec: float = DEFAULT_H3_DURATION_SEC,
     ref_image_size_mode: str = REF_IMAGE_SIZE_MODE_MATCH,
-    ref_images: dict[str, Any] | None = None,
-    ref_videos: dict[str, Any] | None = None,
-    ref_video_audios: dict[str, Any] | None = None,
-    ref_audios: dict[str, Any] | None = None,
+    ref_images: list | None = None,
+    ref_videos: list | None = None,
+    ref_video_audios: list | None = None,
+    ref_audios: list | None = None,
     **kwargs,
 ) -> dict[str, Any]:
     prompt = (prompt or "").strip()
     duration_sec = float(duration_sec) if duration_sec is not None else DEFAULT_H3_DURATION_SEC
 
-    images: dict[str, torch.Tensor] = {}
-    for key, img in (ref_images or {}).items():
+    images: list[torch.Tensor] = []
+    for img in (ref_images or []):
         t = _as_image_batch(img)
         if t is None:
             continue
-        # images[key] = t[:1].clone()
-        images[key] = t[:1]
+        # images.append(t[:1].clone())
+        images.append(t[:1])
 
-    videos: dict[str, torch.Tensor] = {}
-    for key, vid in (ref_videos or {}).items():
+    videos: list[torch.Tensor] = []
+    for vid in (ref_videos or []):
         t = _as_video_frames(vid)
         if t is None:
             continue
-        # videos[key] = t.clone()
-        videos[key] = t
+        # videos.append(t.clone())
+        videos.append(t)
 
-    v_audios: dict[str, dict] = {}
-    for key, aud in (ref_video_audios or {}).items():
-        a = _as_audio(aud)
-        if a is None:
+    v_audios: list[dict] = []
+    for aud in (ref_video_audios or []):
+        t = _as_audio(aud)
+        if t is None:
             continue
-        #
-        v_audios[key] = a
+        v_audios.append(t)
 
-    audios: dict[str, dict] = {}
-    for key, aud in (ref_audios or {}).items():
-        a = _as_audio(aud)
-        if a is None:
+    audios: list[dict] = []
+    for aud in (ref_audios or[]):
+        t = _as_audio(aud)
+        if t is None:
             continue
-        #
-        audios[key] = a
+        audios.append(t)
 
     if not prompt and not images and not videos and not audios:
         raise ValueError("H3 Media Group (Reference to Video): provide a prompt and/or at least one reference image, video, or audio.")
@@ -287,10 +277,10 @@ def _make_r2v_group(
     ref_audios=None,
     **kwargs,
 ) -> list[dict[str, Any]]:
-    images = _fit_autogrow_count(ref_images, 0, MAX_REFERENCE_IMAGES)
-    videos = _fit_autogrow_count(ref_videos, 0, MAX_REFERENCE_VIDEOS)
-    v_audios = _fit_autogrow_count(ref_video_audios, 0, MAX_REFERENCE_VIDEOS)
-    audios = _fit_autogrow_count(ref_audios, 0, MAX_REFERENCE_AUDIOS)
+    images = _dict_to_list_sort(_fit_autogrow_count(ref_images, 0, MAX_REFERENCE_IMAGES))
+    videos = _dict_to_list_sort(_fit_autogrow_count(ref_videos, 0, MAX_REFERENCE_VIDEOS))
+    v_audios = _dict_to_list_sort(_fit_autogrow_count(ref_video_audios, 0, MAX_REFERENCE_VIDEOS))
+    audios = _dict_to_list_sort(_fit_autogrow_count(ref_audios, 0, MAX_REFERENCE_AUDIOS))
     group = _pack_r2v_group(
         prompt=prompt,
         duration_sec=duration_sec,
@@ -353,6 +343,8 @@ def _media_group_2_segment(
         global_audio_locked = True
     else:
         global_audio_locked = False
+        fit_locked_audio_length = False
+
     family_mode = group.get("gen_mode_family", "")
     if family_mode == H3_GEN_MODE_FAMILY_I2V:
         segment = _pack_i2v_group(
@@ -381,10 +373,35 @@ def _media_group_2_segment(
             overlay_ratio = overlay_ratio,
         )
     elif family_mode == H3_GEN_MODE_FAMILY_R2V:
-        ref_images = group["ref_images"].copy()
-        ref_videos = group["ref_videos"].copy()
-        ref_video_audios = group["ref_video_audios"].copy()
-        ref_audios = group["ref_audios"].copy()
+        ref_images = []
+        ref_images.extend(group["ref_images"])
+        ref_images = ref_images[:min(len(ref_images), MAX_REFERENCE_IMAGES)]
+        # print(f"ref_images: {type(ref_images)}, {len(ref_images)}")
+
+        ref_videos = []
+        ref_video_audios = []
+        if global_video_clip is None:
+            ref_videos.extend(group["ref_videos"])
+            ref_video_audios.extend(group["ref_video_audios"])
+        else:
+            ref_videos.append(global_video_clip)
+            ref_videos.extend(group["ref_videos"])
+            ref_video_audios.append(global_video_audio_clip)
+            ref_video_audios.extend(group["ref_video_audios"])
+        ref_videos = ref_videos[:min(len(ref_videos), MAX_REFERENCE_VIDEOS)]
+        ref_video_audios = ref_video_audios[:min(len(ref_video_audios), MAX_REFERENCE_VIDEOS)]
+        # print(f"ref_videos: {type(ref_videos)}, {len(ref_videos)}")
+        # print(f"ref_video_audios: {type(ref_video_audios)}, {len(ref_video_audios)}")
+        
+        ref_audios = []
+        if global_audio_clip is None:
+            ref_audios.extend(group["ref_audios"])
+        else:
+            ref_audios.append(global_audio_clip)
+            ref_audios.extend(group["ref_audios"])
+        ref_audios = ref_audios[:min(len(ref_audios), MAX_REFERENCE_AUDIOS)]
+        # print(f"ref_audios: {type(ref_audios)}, {len(ref_audios)}")
+
         segment = _pack_r2v_group(
             prompt=group["prompt"],
             duration_sec=group["duration_sec"],
@@ -434,6 +451,8 @@ def _create_media_planner(groups: list[dict[str, Any]], global_video = None, glo
 
     family_mode = groups[0].get("gen_mode_family", "")
     if family_mode == H3_GEN_MODE_FAMILY_R2V:
+        global_video = _as_video_frames(global_video)
+        global_video_audio = _as_audio(global_video_audio)
         if global_video is not None and global_video.shape[0] >= 5:
             global_video_duration = global_video.shape[0] / fps
             if global_video_audio is None:
