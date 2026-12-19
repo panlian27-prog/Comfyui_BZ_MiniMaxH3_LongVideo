@@ -343,6 +343,7 @@ def _media_group_2_segment(
         global_audio_locked = True
     else:
         global_audio_locked = False
+    if global_audio_locked != True:
         fit_locked_audio_length = False
 
     family_mode = group.get("gen_mode_family", "")
@@ -470,6 +471,7 @@ def _create_media_planner(groups: list[dict[str, Any]], global_video = None, glo
     if global_audio_duration <= 0:
         global_audio = None
         global_audio_locked = False
+    if global_audio_locked != True:
         fit_locked_audio_length = False
 
     segment_groups = []
