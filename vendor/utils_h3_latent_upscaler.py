@@ -141,19 +141,20 @@ def _get_video_upscale_size(latent_upscale_cfg: LatentUpscaleCfg, video_width, v
     
     video_width_upscale = video_width
     video_height_upscale = video_height
+    align = latent_upscale_cfg["align"]
     upscale_config = latent_upscale_cfg["upscale_config"]
     mode = upscale_config.get("mode")
     if mode == UpscaleMode.SCALE_BY:
         scale = upscale_config.get("scale")
-        video_width_upscale = round(video_width * scale / 32.0) * 32
-        video_height_upscale = round(video_height * scale / 32.0) * 32
+        video_width_upscale = round(video_width * scale / align) * align
+        video_height_upscale = round(video_height * scale / align) * align
     elif mode == UpscaleMode.TARGET_DIMENSIONS:
-        video_width_upscale = upscale_config.get("width")
-        video_height_upscale = upscale_config.get("height")
+        video_width_upscale = round(upscale_config.get("width") / align) * align
+        video_height_upscale = round(upscale_config.get("height") / align) * align
     elif mode == UpscaleMode.MEGAPIXELS:
         megapixels = upscale_config.get("megapixels") * 1024 * 1024
-        video_width_upscale = round(math.sqrt(megapixels * video_width / video_height) / 32.0) * 32
-        video_height_upscale = round(math.sqrt(megapixels * video_height / video_width) / 32.0) * 32
+        video_width_upscale = round(math.sqrt(megapixels * video_width / video_height) / align) * align
+        video_height_upscale = round(math.sqrt(megapixels * video_height / video_width) / align) * align
     else:
         raise ValueError(f"_get_video_upscale_size: unsuport mode = {mode or 'None'}")
     

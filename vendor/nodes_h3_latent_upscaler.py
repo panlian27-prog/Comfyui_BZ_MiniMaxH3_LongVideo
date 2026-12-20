@@ -40,8 +40,8 @@ class BZ_H3LatentUpscale2dCfg(io.ComfyNode):
                             io.Float.Input("scale", default=2.0, min=1.0, max=4.0, step=0.05, tooltip="Upscale factor."),
                         ]),
                         io.DynamicCombo.Option(UpscaleMode.TARGET_DIMENSIONS, [
-                            io.Int.Input("width", default=1280, min=64, max=8192, step=8, tooltip="Target pixel width."),
-                            io.Int.Input("height", default=704, min=64, max=8192, step=8, tooltip="Target pixel height.")
+                            io.Int.Input("width", default=1280, min=64, max=8192, step=32, tooltip="Target pixel width."),
+                            io.Int.Input("height", default=704, min=64, max=8192, step=32, tooltip="Target pixel height.")
                         ]),
                         io.DynamicCombo.Option(UpscaleMode.MEGAPIXELS, [
                             io.Float.Input("megapixels", default=1.0, min=0.1, max=16.0, step=0.1, tooltip="Target megapixels.")
@@ -56,7 +56,7 @@ class BZ_H3LatentUpscale2dCfg(io.ComfyNode):
                                      "Only models trained with tier conditioning respond. / "
                                      "1 = 最贴近原图（最柔和，MSE 最低）；6 = 最锐（细节最多，偏离精确目标最远）。"
                                      "只对带档位训练的权重生效，旧权重自动忽略。"),
-                io.Int.Input("align", default=32, min=1, max=512, step=1,
+                io.Int.Input("align", default=32, min=32, max=512, step=32,
                              tooltip="Pixel-space alignment. 32 is strictly recommended."),
                 # 【2026-11-05】时间分块：选 on 时才出现「分块帧数」，选 off 时该参数消失
                 io.DynamicCombo.Input(
@@ -132,8 +132,8 @@ class BZ_H3LatentUpscale3dCfg(io.ComfyNode):
                             io.Float.Input("scale", default=2.0, min=1.0, max=4.0, step=0.05, tooltip="Upscale factor."),
                         ]),
                         io.DynamicCombo.Option(UpscaleMode.TARGET_DIMENSIONS, [
-                            io.Int.Input("width", default=1280, min=64, max=8192, step=8, tooltip="Target pixel width."),
-                            io.Int.Input("height", default=704, min=64, max=8192, step=8, tooltip="Target pixel height.")
+                            io.Int.Input("width", default=1280, min=64, max=8192, step=32, tooltip="Target pixel width."),
+                            io.Int.Input("height", default=704, min=64, max=8192, step=32, tooltip="Target pixel height.")
                         ]),
                         io.DynamicCombo.Option(UpscaleMode.MEGAPIXELS, [
                             io.Float.Input("megapixels", default=1.0, min=0.1, max=16.0, step=0.1, tooltip="Target megapixels.")
@@ -141,7 +141,7 @@ class BZ_H3LatentUpscale3dCfg(io.ComfyNode):
                     ],
                 ),
 
-                io.Int.Input("align", default=32, min=1, max=512, step=1,
+                io.Int.Input("align", default=32, min=32, max=512, step=32,
                              tooltip="Pixel-space alignment. 32 is strictly recommended."),
 
                 # ---- 推理行为开关组 ----
