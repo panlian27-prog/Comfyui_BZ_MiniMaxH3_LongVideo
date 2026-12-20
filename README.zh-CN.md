@@ -182,3 +182,51 @@
         - video_width ： 视频宽度，数值为32的整数倍。
         - video_height ： 视频高度，数值为32的整数倍。
         - prompt ： 提示词。
+
+- **BZ_H3PlannerSampler**
+  - 使用 MiniMaxH3 对整个素材规划（包括所有素材段）进行采样，输出： av_latent、output_file_name、full_file_path。
+  - 节点参数如下：
+    - planner ： 素材规划。
+    - filename_prefix ： latent保存目录。
+    - model：MiniMax H3 模型。
+    - clip ： clip。
+    - vae ： video vae。
+    - audio_vae ： audio vae。
+    - latent_upscale_cfg : 潜空间放大设置，可选。若为空，则不会启用放大流程。
+    - sampler ： 采样器。
+    - scheduler ： 调度器。
+    - cfg : cfg。
+    - steps ： 采样总步数。
+
+- **BZ_H3LatentUpscale2dCfg**
+  - 潜空间放大模型（2D）的参数设置面板。
+  - 节点参数如下：
+    - model：MiniMax H3 模型。
+    - sampler ： 采样器。
+    - scheduler ： 调度器。
+    - cfg : cfg。
+    - steps ： 采样总步数。
+    - steps_tail ： 尾部采样步数，只执行后面n步采样。
+    - 其他放大参数请参考 [LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler](https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler)
+
+- **BZ_H3LatentUpscale3dCfg**
+  - 潜空间放大模型（3D）的参数设置面板。
+  - 节点参数如下：
+    - model：MiniMax H3 模型。
+    - sampler ： 采样器。
+    - scheduler ： 调度器。
+    - cfg : cfg。
+    - steps ： 采样总步数。
+    - steps_tail ： 尾部采样步数，只执行后面n步采样。
+    - 其他放大参数请参考 [LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler](https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler)
+
+
+## 致谢
+
+- [Comfy-Org / ComfyUI](https://github.com/Comfy-Org/ComfyUI) — 官方 MiniMax H3 支持
+- [MiniMax-AI](https://github.com/MiniMax-AI) — MiniMax H3 模型
+- [LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler](https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler) — H3 3D latent 放大架构与权重格式参考
+
+## 许可证
+
+Apache-2.0

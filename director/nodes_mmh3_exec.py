@@ -1,5 +1,8 @@
+import json
 import nodes
 from comfy_api.latest import io
+from comfy.samplers import KSampler
+from comfy.cli_args import args
 
 from .utils_media_group import (
     BZ_H3MediaSegmentData, 
@@ -7,8 +10,24 @@ from .utils_media_group import (
     )
 from .utils_mmh3_exec import (
     _encode_segment_conditioning,
+    _sampler_planner,
+    )
+from ..vendor.utils_h3_latent_upscaler import (
+    BZ_H3LatentUpscaleCfg,
     )
 
+
+def _create_metadata(prompt=None, extra_pnginfo=None) -> dict[str, str]:
+    metadata = None
+    if not args.disable_metadata:
+        prompt_info = ""
+        if prompt is not None:
+            prompt_info = json.dumps(prompt)
+        metadata = {"prompt": prompt_info}
+        if extra_pnginfo is not None:
+            for x in extra_pnginfo:
+                metadata[x] = json.dumps(extra_pnginfo[x])
+    return metadata
 
 class BZ_H3SegmentCondition(io.ComfyNode):
     @classmethod
@@ -63,11 +82,53 @@ class BZ_H3SegmentCondition(io.ComfyNode):
             is_override_settings=is_override_settings, override_width=override_width, override_height=override_height, override_prompt=override_prompt)
         return io.NodeOutput(positive, latent, locked_audio_latent, fit_locked_audio_length)
 
+class BZ_H3PlannerSampler(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        _ListSamplers = KSampler.SAMPLERS
+        _ListSchedulers = KSampler.SCHEDULERS
+        return io.Schema(
+            node_id="BZ_H3PlannerSampler",
+            search_aliases=["H3 Planner Sampler"],
+            display_name="BZ_H3PlannerSampler",
+            category = "BZ_H3LongVideo/MiniMaxH3",
+            inputs=[
+                BZ_H3MediaPlannerData.Input("planner"),
+                io.String.Input("filename_prefix", default = "video/H3LongVideo"),
+                io.Model.Input("model"),
+                io.Clip.Input("clip"),
+                io.Vae.Input("vae", tooltip="Video VAE."),
+                io.Vae.Input("audio_vae", tooltip="Audio VAE."),
+                BZ_H3LatentUpscaleCfg.Input("latent_upscale_cfg", display_name="h3 latent upscale cfg", optional=True, tooltip="Latent upscale config."),
+                io.Combo.Input("sampler", options=_ListSamplers, default=_ListSamplers[0], tooltip="Sampler to use."),
+                io.Combo.Input("scheduler", options=_ListSchedulers, default=_ListSchedulers[0], tooltip="Schedule to use."),
+                io.Float.Input("cfg", default=1.0, min=0.0, max=100.0, step=0.1, round=0.01),
+                io.Int.Input("steps", default=20, min=1, max=1000, step=1),
+            ],
+            hidden=[io.Hidden.prompt, io.Hidden.extra_pnginfo],
+            outputs=[
+                io.Latent.Output(display_name="av_latent"),
+                io.String.Output(display_name="output_file_name"),
+                io.String.Output(display_name="full_file_path"),
+            ]
+        )
+
+    @classmethod
+    def execute(cls, planner, filename_prefix, model, clip, vae, audio_vae,
+                sampler="euler", scheduler="simple", cfg=1.0, steps=20, latent_upscale_cfg=None) -> io.NodeOutput:
+        saved_metadata = _create_metadata(cls.hidden.prompt, cls.hidden.extra_pnginfo)
+        av_latent_out, results, output_file_name, full_file_path = _sampler_planner(planner, filename_prefix, model, clip, vae, audio_vae,
+                                                                                   sampler, scheduler, cfg, steps, latent_upscale_cfg, saved_metadata)
+        
+        return io.NodeOutput(av_latent_out, output_file_name, full_file_path)
+
 
 NODE_CLASS_MAPPINGS = {
     "BZ_H3SegmentCondition": BZ_H3SegmentCondition,
+    "BZ_H3PlannerSampler": BZ_H3PlannerSampler,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
     "BZ_H3SegmentCondition": "BZ_H3SegmentCondition",
+    "BZ_H3PlannerSampler": "BZ_H3PlannerSampler",
 }

@@ -557,6 +557,7 @@ def _create_media_planner(groups: list[dict[str, Any]], global_video = None, glo
         "img_geiru_drop": img_geiru_drop,
         "overlay_video_mask_noise": overlay_video_mask_noise,
         "overlay_audio_mask_noise": overlay_audio_mask_noise,
+        "overlay_ratio": overlay_ratio,
     }
 
     return planner, segment_count, total_frame_index

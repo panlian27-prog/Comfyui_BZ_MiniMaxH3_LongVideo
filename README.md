@@ -178,3 +178,50 @@ This node pack provides nodes dedicated to H3.
         - video_width: Video width; the value must be a multiple of 32.
         - video_height: Video height; the value must be a multiple of 32.
         - prompt: The prompt.
+
+- **BZ_H3PlannerSampler**
+  - Samples the entire media plan (including all media segments) using MiniMax H3. Outputs: av_latent, output_file_name, full_file_path.
+  - Node parameters:
+    - planner: The media plan.
+    - filename_prefix: The directory in which to save the latents.
+    - model: The MiniMax H3 model.
+    - clip: The clip.
+    - vae: The video VAE.
+    - audio_vae: The audio VAE.
+    - latent_upscale_cfg: Latent upscale settings. Optional; if empty, the upscale pipeline is not enabled.
+    - sampler: The sampler.
+    - scheduler: The scheduler.
+    - cfg: The cfg.
+    - steps: Total number of sampling steps.
+
+- **BZ_H3LatentUpscale2dCfg**
+  - Parameter settings panel for the latent upscale model (2D).
+  - Node parameters:
+    - model: The MiniMax H3 model.
+    - sampler: The sampler.
+    - scheduler: The scheduler.
+    - cfg: The cfg.
+    - steps: Total number of sampling steps.
+    - steps_tail: Number of tail sampling steps; only the last n steps are executed.
+    - For other upscale parameters, please refer to [LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler](https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler)
+
+- **BZ_H3LatentUpscale3dCfg**
+  - Parameter settings panel for the latent upscale model (3D).
+  - Node parameters:
+    - model: The MiniMax H3 model.
+    - sampler: The sampler.
+    - scheduler: The scheduler.
+    - cfg: The cfg.
+    - steps: Total number of sampling steps.
+    - steps_tail: Number of tail sampling steps; only the last n steps are executed.
+    - For other upscale parameters, please refer to [LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler](https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler)
+
+## Acknowledgements
+
+- [Comfy-Org / ComfyUI](https://github.com/Comfy-Org/ComfyUI) — official MiniMax H3 support
+- [MiniMax-AI](https://github.com/MiniMax-AI) — the MiniMax H3 model
+- [LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler](https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler) — reference for the H3 3D latent upscaling architecture and weight format
+
+## License
+
+Apache-2.0
