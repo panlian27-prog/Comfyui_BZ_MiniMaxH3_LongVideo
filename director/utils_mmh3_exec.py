@@ -84,7 +84,7 @@ def _upscale_av_latent(av_latent: dict[str, Any], latent_upscale_cfg: LatentUpsc
     v_latent, a_latent = _AVLatentSeparate(av_latent)
     v_latent_upscale = _upscale_latent(v_latent, latent_upscale_cfg)
     av_latent_upscale = _AVLatentCombine(v_latent_upscale, a_latent)
-    return av_latent_upscale
+    return av_latent_upscale, v_latent_upscale, a_latent
 
 def _encode_segment_conditioning(
     *,
@@ -219,6 +219,7 @@ def _sampler_segment_upscale(
     if av_latent_segment_low is None:
         raise ValueError("_sampler_segment_upscale: av_latent_segment_low is none.")
     
+    denoise = latent_upscale_cfg.get("denoise" or 1.0)
     seed = segment_data["seed"]
     prompt = segment_data["prompt"]
     img_overlay = segment_data["img_overlay"]
@@ -243,16 +244,17 @@ def _sampler_segment_upscale(
     end_step = steps
 
     _free_memory()
-    av_latent_segment_curr = _upscale_av_latent(av_latent_segment_low, latent_upscale_cfg)
+    av_latent_segment_curr, v_latent_segment_curr, a_latent_segment_curr = _upscale_av_latent(av_latent_segment_low, latent_upscale_cfg)
     _free_memory()
     positive, _, locked_audio_latent, fit_locked_audio_length = _encode_segment_conditioning(segment_data=segment_data,
             clip=clip, vae=vae, audio_vae=audio_vae, is_override_settings=True,
             override_width=video_width_up, override_height=video_height_up, override_prompt=prompt)
     negative = _zero_conditioning(positive)
+    locked_audio_latent = a_latent_segment_curr if locked_audio_latent is None else locked_audio_latent
     av_latent_segment, _, _, _, _ = _AVLatentPinnedContext(av_latent_segment_curr, av_latent_segment_prev, None, locked_audio_latent, fit_locked_audio_length,
                         img_overlay, img_geiru_drop, overlay_video_mask_noise, overlay_audio_mask_noise)
     _free_memory()
-    outs = common_ksampler(model_high, seed, steps, cfg, sampler_name, scheduler, positive, negative, av_latent_segment, 1.0, False, start_step, end_step, False)
+    outs = common_ksampler(model_high, seed, steps, cfg, sampler_name, scheduler, positive, negative, av_latent_segment, denoise, False, start_step, end_step, False)
     _free_memory()
     av_latent_segment_out = outs[0]
     return av_latent_segment_out

@@ -30,6 +30,7 @@ class BZ_H3LatentUpscale2dCfg(io.ComfyNode):
                 io.Float.Input("cfg", default=1.0, min=0.0, max=100.0, step=0.1, round=0.01),
                 io.Int.Input("steps", default=20, min=1, max=1000, step=1),
                 io.Int.Input("steps_tail", default=6, min=1, max=1000, step=1),
+                io.Float.Input("denoise", default=1.0, min=0.0, max=1.0, step=0.01),
 
                 io.Combo.Input("upscale_model_name", options=_get_latent_upscale_models_list(), tooltip="Minimax H3 upscale model."),
                 io.DynamicCombo.Input(
@@ -94,14 +95,14 @@ class BZ_H3LatentUpscale2dCfg(io.ComfyNode):
         )
 
     @classmethod
-    def execute(cls, model: ModelPatcher, sampler: str, scheduler: str, cfg: float, steps: int, steps_tail: int,
+    def execute(cls, model: ModelPatcher, sampler: str, scheduler: str, cfg: float, steps: int, steps_tail: int, denoise: float,
                 upscale_model_name: str, mode: UpscaleConfig,
                 align: int, force_unload: bool,
                 device: str, precision: str,
                 sharpness: int = 1, temporal_chunking: dict = None) -> io.NodeOutput:
         if upscale_model_name.startswith('('):
             raise ValueError("Please place model files into the latent_upscale_models directory")
-        cfg = _create_latent_upscale_2d_cfg(model, sampler, scheduler, cfg, steps, steps_tail,
+        cfg = _create_latent_upscale_2d_cfg(model, sampler, scheduler, cfg, steps, steps_tail, denoise,
                                             upscale_model_name, mode, align, force_unload, device, precision, sharpness, temporal_chunking)
         return io.NodeOutput(cfg)
 
@@ -122,6 +123,7 @@ class BZ_H3LatentUpscale3dCfg(io.ComfyNode):
                 io.Float.Input("cfg", default=1.0, min=0.0, max=100.0, step=0.1, round=0.01),
                 io.Int.Input("steps", default=20, min=1, max=1000, step=1),
                 io.Int.Input("steps_tail", default=6, min=1, max=1000, step=1),
+                io.Float.Input("denoise", default=1.0, min=0.0, max=1.0, step=0.01),
 
                 io.Combo.Input("upscale_model_name", options=_get_latent_upscale_models_list(), tooltip="Minimax H3 upscale model."),
                 io.DynamicCombo.Input(
@@ -161,13 +163,13 @@ class BZ_H3LatentUpscale3dCfg(io.ComfyNode):
         )
 
     @classmethod
-    def execute(cls, model: ModelPatcher, sampler: str, scheduler: str, cfg: float, steps: int, steps_tail: int,
+    def execute(cls, model: ModelPatcher, sampler: str, scheduler: str, cfg: float, steps: int, steps_tail: int, denoise: float,
                 upscale_model_name: str, mode: UpscaleConfig,
                 align: int, enable_temporal_chunking: bool, force_unload: bool,
                 device: str, precision: str) -> io.NodeOutput:
         if upscale_model_name.startswith('('):
             raise ValueError("Please place model files into the latent_upscale_models directory")
-        cfg = _create_latent_upscale_3d_cfg(model, sampler, scheduler, cfg, steps, steps_tail,
+        cfg = _create_latent_upscale_3d_cfg(model, sampler, scheduler, cfg, steps, steps_tail, denoise,
                                             upscale_model_name, mode, align, force_unload, device, precision, enable_temporal_chunking)
         return io.NodeOutput(cfg)
 

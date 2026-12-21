@@ -41,6 +41,7 @@ class LatentUpscaleCfg(TypedDict):
     cfg: float
     steps: int
     steps_tail: int
+    denoise: float
 
     model_latent_upscale_mode: LatentUpscaleMode
     upscale_model_name: str
@@ -53,7 +54,7 @@ class LatentUpscaleCfg(TypedDict):
     temporal_chunking: dict | None
     enable_temporal_chunking: bool
 
-def _create_latent_upscale_2d_cfg(model: ModelPatcher, sampler, scheduler, cfg, steps, steps_tail, 
+def _create_latent_upscale_2d_cfg(model: ModelPatcher, sampler, scheduler, cfg, steps, steps_tail, denoise, 
                                   upscale_model_name: str, upscale_config: UpscaleConfig,
                                   align: int, force_unload: bool, device: str, precision: str,
                                   sharpness: int, temporal_chunking: dict | None) -> LatentUpscaleCfg:
@@ -64,6 +65,7 @@ def _create_latent_upscale_2d_cfg(model: ModelPatcher, sampler, scheduler, cfg, 
         cfg = cfg,
         steps = steps,
         steps_tail = steps_tail,
+        denoise = denoise,
         
         model_latent_upscale_mode = LatentUpscaleMode.LATENT_UP_2D,
         upscale_model_name = upscale_model_name, 
@@ -77,7 +79,7 @@ def _create_latent_upscale_2d_cfg(model: ModelPatcher, sampler, scheduler, cfg, 
         enable_temporal_chunking=False,
     )
 
-def _create_latent_upscale_3d_cfg(model: ModelPatcher, sampler, scheduler, cfg, steps, steps_tail,
+def _create_latent_upscale_3d_cfg(model: ModelPatcher, sampler, scheduler, cfg, steps, steps_tail, denoise,
                                   upscale_model_name: str, upscale_config: UpscaleConfig,
                                   align: int, force_unload: bool, device: str, precision: str,
                                   enable_temporal_chunking: bool) -> LatentUpscaleCfg:
@@ -88,6 +90,7 @@ def _create_latent_upscale_3d_cfg(model: ModelPatcher, sampler, scheduler, cfg, 
         cfg = cfg,
         steps = steps,
         steps_tail = steps_tail,
+        denoise = denoise,
         
         model_latent_upscale_mode = LatentUpscaleMode.LATENT_UP_3D,
         upscale_model_name = upscale_model_name, 
