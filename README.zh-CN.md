@@ -207,6 +207,7 @@
     - cfg : cfg。
     - steps ： 采样总步数。
     - steps_tail ： 尾部采样步数，只执行后面n步采样。
+    - denoise : 降噪，默认为1.0，范围[0.0, 1.0]。
     - 其他放大参数请参考 [LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler](https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler)
 
 - **BZ_H3LatentUpscale3dCfg**
@@ -218,6 +219,7 @@
     - cfg : cfg。
     - steps ： 采样总步数。
     - steps_tail ： 尾部采样步数，只执行后面n步采样。
+    - denoise : 降噪，默认为1.0，范围[0.0, 1.0]。
     - 其他放大参数请参考 [LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler](https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler)
 
 

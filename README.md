@@ -203,6 +203,7 @@ This node pack provides nodes dedicated to H3.
     - cfg: The cfg.
     - steps: Total number of sampling steps.
     - steps_tail: Number of tail sampling steps; only the last n steps are executed.
+    - denoise: Denoising strength. Defaults to 1.0, range [0.0, 1.0].
     - For other upscale parameters, please refer to [LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler](https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler)
 
 - **BZ_H3LatentUpscale3dCfg**
@@ -214,6 +215,7 @@ This node pack provides nodes dedicated to H3.
     - cfg: The cfg.
     - steps: Total number of sampling steps.
     - steps_tail: Number of tail sampling steps; only the last n steps are executed.
+    - denoise: Denoising strength. Defaults to 1.0, range [0.0, 1.0].
     - For other upscale parameters, please refer to [LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler](https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler)
 
 ## Acknowledgements
