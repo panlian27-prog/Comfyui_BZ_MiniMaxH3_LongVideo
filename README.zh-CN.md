@@ -93,8 +93,19 @@
     - color_space ： 视频的颜色空间（"sRGB", "HDR", "HDR PQ"）。
     - chroma_subsampling ： 视频的色度抽样（"444", "422", "420"）。
 
+- **BZ_GetVideoInfo**
+  - 获取视频的帧率、时长等等相关信息。
+  - 节点参数如下：
+    - video ： 视频。
+
+- **BZ_LoadVideoFullPath**
+  - 用绝对路径加载视频文件。用于处理超大视频文件，因为ComfyUI原生节点无法加载超过100M的视频文件。
+  - 节点参数如下：
+    - full_video_path ： 视频文件的绝对路径。
+    - enable_preview ： 是否开启预览，默认为False。若开启预览，会先将视频拷贝到ComfyUI的临时目录中，然后再加载视频并展示。
+
 - **BZ_LoadVideoPath**
-  - 从input、output、temp目录中，加载视频文件。
+  - 从input、output、temp目录中，加载视频文件。用于处理超大视频文件，因为ComfyUI原生节点无法加载超过100M的视频文件。
   - 节点参数如下：
     - file_name ： 视频文件的路径。文件名后接[output]表示文件在输出目录中，后接[temp]表示文件在临时目录中，后接[input]表示文件在输入目录中，否则表示文件在输入目录中。
 
@@ -104,6 +115,11 @@
     - filename_prefix ： 视频文件的保存路径。
     - video_directory ： 原始视频文件的目录，绝对路径。
     - completed_audio ： 完整音频（可选参数），用于替换掉视频原有的音频。
+
+- **BZ_GetAudioFromVideo(ffmpeg)**
+  - 使用ffmpeg工具，提取视频文件的音频。用于处理超大视频文件，因为ComfyUI原生节点无法加载超过100M的视频文件。
+  - 节点参数如下：
+    - full_video_path ： 视频文件的绝对路径。
 
 
 - **BZ_H3MediaGroupI2V**

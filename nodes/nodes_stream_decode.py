@@ -162,9 +162,9 @@ def _av_stream_decode_and_save(av_latent, video_vae, audio_vae, filename_prefix,
                 for v_f in clip_video_list:
                     v, _ = _PreviewVideoResult(v_f)
                     v_list.append(v)
-                output_file_name, full_file_path, _ = _ConcatAndSaveVideo(v_list, complete_audio, crf, filename_prefix, saved_metadata)
+                output_file_name, full_file_path, _ = _ConcatAndSaveVideo(v_list, complete_audio, None, filename_prefix, saved_metadata)
         else:
-            output_file_name, full_file_path, _ = _ConcatAndSaveVideo(clip_video_list, complete_audio, crf, filename_prefix, saved_metadata)
+            output_file_name, full_file_path, _ = _ConcatAndSaveVideo(clip_video_list, complete_audio, None, filename_prefix, saved_metadata)
         # 更新进度条
         pbar.update(1)
 

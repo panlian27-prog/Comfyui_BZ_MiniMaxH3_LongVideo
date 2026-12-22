@@ -92,8 +92,19 @@ This node pack provides nodes dedicated to H3.
     - color_space: Video color space ("sRGB", "HDR", "HDR PQ").
     - chroma_subsampling: Video chroma subsampling ("444", "422", "420").
 
+- **BZ_GetVideoInfo**
+  - Retrieves information about a video, such as frame rate and duration.
+  - Node parameters:
+    - video: The video.
+
+- **BZ_LoadVideoFullPath**
+  - Loads a video file by absolute path. Intended for very large video files, because ComfyUI's built-in nodes cannot load video files larger than 100 MB.
+  - Node parameters:
+    - full_video_path: The absolute path to the video file.
+    - enable_preview: Whether to enable preview. Defaults to False. If preview is enabled, the video is first copied to ComfyUI's temp directory and then loaded and displayed.
+
 - **BZ_LoadVideoPath**
-  - Loads a video file from the input, output, and temp directories.
+  - Loads a video file from the input, output, and temp directories. Intended for very large video files, because ComfyUI's built-in nodes cannot load video files larger than 100 MB.
   - Node parameters:
     - file_name: Path to the video file. A filename followed by [output] means the file is in the output directory, [temp] means it is in the temp directory, and [input] means it is in the input directory; otherwise, the file is treated as being in the input directory.
 
@@ -103,6 +114,11 @@ This node pack provides nodes dedicated to H3.
     - filename_prefix: The save path for the video file.
     - video_directory: The directory containing the original video files, as an absolute path.
     - completed_audio: The complete audio (optional), used to replace the original audio of the video.
+
+- **BZ_GetAudioFromVideo(ffmpeg)**
+  - Extracts the audio from a video file using ffmpeg. Intended for very large video files, because ComfyUI's built-in nodes cannot load video files larger than 100 MB.
+  - Node parameters:
+    - full_video_path: The absolute path to the video file.
 
 - **BZ_H3MediaGroupI2V**
   - Media group for MiniMax H3 I2V. Cannot be mixed with BZ_H3MediaGroupR2V.
