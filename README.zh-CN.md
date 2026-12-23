@@ -21,6 +21,13 @@
   - 节点参数如下：
     - av_latent ： MiniMax H3 的 AV Latent 。
 
+- **BZ_H3AVLatentLinearBlend**
+  - 用于将2个 AV Latent 线性混合，常用于重叠帧的混合。请确保2个 AV Latent 的尺寸一致。
+  - 节点参数如下：
+    - av_latent_prev ： 前一个 AV Latent 。
+    - av_latent_next ： 后一个 AV Latent 。
+    - ratio ： 混合系数，默认为1.0。若为0，则返回第二个latent；若为0.5，则只对前半部分的帧做线性混合，并接上第二个latent的后半部分；若为1，则两个latent整体做线性混合。
+
 - **BZ_H3AVLatentSlice**
   - 用于将 MiniMax H3 的 AV Latent 切片。
   - 节点参数如下：
@@ -50,7 +57,7 @@
     - fit_locked_audio_length : 是否将锁定音频的长度调整到与视频长度一致，仅audio_latent_locked非空时生效。默认为False，音频长度不足时，续写音频；若为True，音频长度不足时，补上无声音频并锁定。
     - img_overlay ： 重叠帧数量，默认值为22，最小值为5，数值符合 17n+5 。
     - img_geiru_drop ： 前一个 AV Latent 的尾帧丢弃数量，默认值为0，数值为17的整数倍。
-    - overlay_video_mask_noise ： 视频重叠帧的遮罩强度，默认为0.0，推荐[0.0, 0.1]。
+    - overlay_video_mask_noise ： 视频重叠帧的遮罩强度，默认为0.2，推荐[0.0, 0.45]。用于修复长视频的画质劣化。
     - overlay_audio_mask_noise ： 音频重叠帧的遮罩强度，默认为0.0。
 
 - **BZ_SaveH3AVLatent**
@@ -163,7 +170,7 @@
     - video_height ： 视频高度，数值为32的整数倍。
     - img_overlay ： 重叠帧数量，默认值为22，最小值为5，数值符合 17n+5 。
     - img_geiru_drop ： 前一个 AV Latent 的尾帧丢弃数量，默认值为0，数值为17的整数倍。
-    - overlay_video_mask_noise ： 视频重叠帧的遮罩强度，默认为0.0，推荐[0.0, 0.1]。
+    - overlay_video_mask_noise ： 视频重叠帧的遮罩强度，默认为0.2，推荐[0.0, 0.45]。用于修复长视频的画质劣化。
     - overlay_audio_mask_noise ： 音频重叠帧的遮罩强度，默认为0.0。
     - overlay_ratio ： 合并 AV Latent 时，重叠帧的混合系数，默认为1.0。
 

@@ -259,26 +259,73 @@ def _reshape_latent_to(target_shape, latent, repeat_batch=True):
     else:
         return latent
 
-def _LatentInterpolate(samples1, samples2, ratio):
-    samples_out = samples1.copy()
+def _SamplesInterpolate(samples1, samples2, ratio):
+    samples2 = _reshape_latent_to(samples1.shape, samples2)
 
-    s1 = samples1["samples"]
-    s2 = samples2["samples"]
+    m1 = torch.linalg.vector_norm(samples1, dim=(1))
+    m2 = torch.linalg.vector_norm(samples2, dim=(1))
 
-    s2 = _reshape_latent_to(s1.shape, s2)
+    samples1 = torch.nan_to_num(samples1 / m1)
+    samples2 = torch.nan_to_num(samples2 / m2)
 
-    m1 = torch.linalg.vector_norm(s1, dim=(1))
-    m2 = torch.linalg.vector_norm(s2, dim=(1))
-
-    s1 = torch.nan_to_num(s1 / m1)
-    s2 = torch.nan_to_num(s2 / m2)
-
-    t = (s1 * ratio + s2 * (1.0 - ratio))
+    t = (samples1 * ratio + samples2 * (1.0 - ratio))
     mt = torch.linalg.vector_norm(t, dim=(1))
     st = torch.nan_to_num(t / mt)
-
-    samples_out["samples"] = st * (m1 * ratio + m2 * (1.0 - ratio))
+    
+    samples_out = st * (m1 * ratio + m2 * (1.0 - ratio))
     return samples_out
+
+def _LatentInterpolate(latent1, latent2, ratio):
+    latent_out = latent1.copy()
+    latent_out["samples"] = _SamplesInterpolate(latent1["samples"], latent2["samples"], ratio)
+    return latent_out
+
+def _LatentLineBlend(latent1, latent2, dim, ratio):
+    if "-" in dim:
+        ltt1 = latent2
+        ltt2 = latent1
+    else:
+        ltt1 = latent1
+        ltt2 = latent2
+    samples1 = ltt1["samples"]
+    samples2 = ltt2["samples"]
+    if "x" in dim:
+        dim = samples1.ndim - 1
+    elif "y" in dim:
+        dim = samples1.ndim - 2
+    elif "t" in dim:
+        dim = samples1.ndim - 3
+    else:
+        raise ValueError("Latent line blend: invalid dimension: {}".format(dim))
+
+    len1 = samples1.shape[dim]
+    len2 = samples2.shape[dim]
+    if len1 != len2:
+        ValueError("Latent line blend: length mismatch: {} != {}".format(len1, len2))
+    if len1 <= 0:
+        return ltt1
+    
+    ratio = min(max(ratio, 0.0), 1.0)
+    length = len1
+    list_samples = []
+    for i in range(0, length):
+        t = i / (length - 1)
+        r = 0.0 if ratio <= 0.0 else max(1 - t / ratio, 0)
+        s1 = torch.narrow(samples1, dim, i, 1)
+        s2 = torch.narrow(samples2, dim, i, 1)
+        s = _SamplesInterpolate(s1, s2, r)
+        list_samples.append(s)
+
+    latent_out = ltt1.copy()
+    latent_out["samples"] = torch.cat(list_samples, dim=dim)
+    return latent_out
+
+def _AVLatentLineBlend(latent1, latent2, ratio):
+    video_latent1, audio_latent1 = _AVLatentSeparate(latent1)
+    video_latent2, audio_latent2 = _AVLatentSeparate(latent2)
+    video_latent_out = _LatentLineBlend(video_latent1, video_latent2, "t", ratio)
+    audio_latent_out = _LatentLineBlend(audio_latent1, audio_latent2, "x", ratio)
+    return _AVLatentCombine(video_latent_out, audio_latent_out)
 
 def _LatentConcat(samples1, samples2, dim):
     samples_out = samples1.copy()
@@ -395,8 +442,8 @@ def _AVLatentConcat(av_latent_prev, av_latent_next, img_overlay, img_geiru_drop,
         video_latent_overlay = video_latent_next_head
         audio_latent_overlay = audio_latent_next_head
     elif next_length > 0:
-        video_latent_overlay = _LatentInterpolate(video_latent_prev_tail, video_latent_next_head, overlay_ratio)
-        audio_latent_overlay = _LatentInterpolate(audio_latent_prev_tail, audio_latent_next_head, overlay_ratio)
+        video_latent_overlay = _LatentLineBlend(video_latent_prev_tail, video_latent_next_head, "t", overlay_ratio)
+        audio_latent_overlay = _LatentLineBlend(audio_latent_prev_tail, audio_latent_next_head, "x", overlay_ratio)
 
     video_latent_out = video_latent_prev_head.copy()
     video_latent_out["samples"] = torch.cat((video_latent_prev_head["samples"], video_latent_overlay["samples"], video_latent_next_tail["samples"]), dim=-3)

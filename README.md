@@ -20,6 +20,13 @@ This node pack provides nodes dedicated to H3.
   - Node parameters:
     - av_latent: The AV Latent of MiniMax H3.
 
+- **BZ_H3AVLatentLinearBlend**
+  - Linearly blends two AV Latents, commonly used to blend overlapping frames. Make sure both AV Latents have the same dimensions.
+  - Node parameters:
+    - av_latent_prev: The previous AV Latent.
+    - av_latent_next: The next AV Latent.
+    - ratio: Blending coefficient. Defaults to 1.0. If 0, the second latent is returned. If 0.5, only the first half of the frames are linearly blended and then joined with the second half of the second latent. If 1, the two latents are blended linearly as a whole.
+
 - **BZ_H3AVLatentSlice**
   - Slices the AV Latent of MiniMax H3.
   - Node parameters:
@@ -49,7 +56,7 @@ This node pack provides nodes dedicated to H3.
     - fit_locked_audio_length: Whether to adjust the length of the locked audio to match the video length. Takes effect when audio_latent_locked is not empty. Defaults to False, if the audio is too short, it is continued/extended; if True, silent audio is padded in when the audio is too short, and that audio is locked.
     - img_overlay: Number of overlapping frames. Defaults to 22, minimum 5; the value must satisfy 17n+5.
     - img_geiru_drop: Number of tail frames dropped from the previous AV Latent. Defaults to 0; the value must be a multiple of 17.
-    - overlay_video_mask_noise: Mask strength for the video overlapping frames. Defaults to 0.0; recommended range [0.0, 0.1].
+    - overlay_video_mask_noise: Mask strength for the video overlapping frames. Defaults to 0.2; recommended range [0.0, 0.45]. Used to fix quality degradation in long videos.
     - overlay_audio_mask_noise: Mask strength for the audio overlapping frames. Defaults to 0.0.
 
 - **BZ_SaveH3AVLatent**
@@ -160,7 +167,7 @@ This node pack provides nodes dedicated to H3.
     - video_height: Video height; the value must be a multiple of 32.
     - img_overlay: Number of overlapping frames. Defaults to 22, minimum 5; the value must satisfy 17n+5.
     - img_geiru_drop: Number of tail frames dropped from the previous AV Latent. Defaults to 0; the value must be a multiple of 17.
-    - overlay_video_mask_noise: Mask strength for the video overlapping frames. Defaults to 0.0; recommended range [0.0, 0.1].
+    - overlay_video_mask_noise: Mask strength for the video overlapping frames. Defaults to 0.2; recommended range [0.0, 0.45]. Used to fix quality degradation in long videos.
     - overlay_audio_mask_noise: Mask strength for the audio overlapping frames. Defaults to 0.0.
     - overlay_ratio: Blending coefficient for the overlapping frames when merging AV Latents. Defaults to 1.0.
 

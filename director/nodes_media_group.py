@@ -168,7 +168,7 @@ class BZ_H3MediaPlanner(io.ComfyNode):
                                 
                 io.Int.Input("img_overlay", default=22, min=5, max=nodes.MAX_RESOLUTION, step=1, tooltip = "Number of overlapping frames. Defaults to 22, minimum 5; the value must satisfy 17n+5."),
                 io.Int.Input("img_geiru_drop", default=0, min=0, max=nodes.MAX_RESOLUTION, step=17, tooltip = "Number of tail frames dropped from the previous AV Latent. Defaults to 0; the value must be a multiple of 17."),
-                io.Float.Input("overlay_video_mask_noise", default=0.0, min=0.0, max=1.0, step=0.001, tooltip="Mask strength for the video overlapping frames. Defaults to 0.0; recommended range [0.0, 0.1]."),
+                io.Float.Input("overlay_video_mask_noise", default=0.2, min=0.0, max=1.0, step=0.001, tooltip="Mask strength for the video overlapping frames. Defaults to 0.2; recommended range [0.0, 0.45]."),
                 io.Float.Input("overlay_audio_mask_noise", default=0.0, min=0.0, max=1.0, step=0.001, tooltip="Mask strength for the audio overlapping frames. Defaults to 0.0."),
                 io.Float.Input("overlay_ratio", default=1.0, min=0.0, max=1.0, step=0.001, tooltip="The blending coefficient of overlapping frames when merging AV Latent. The default value is 1.0."),
             ],
@@ -183,7 +183,7 @@ class BZ_H3MediaPlanner(io.ComfyNode):
     @classmethod
     def execute(cls, groups, global_video = None, global_video_audio = None, global_audio = None, global_audio_locked = False, fit_locked_audio_length = False, 
                 fps = 24.0, audio_hz = 40.0, seed = 0, video_width = 480, video_height = 864,
-                img_overlay = 22, img_geiru_drop = 0, overlay_video_mask_noise = 0.0, overlay_audio_mask_noise = 0.0, overlay_ratio = 1.0) -> io.NodeOutput:
+                img_overlay = 22, img_geiru_drop = 0, overlay_video_mask_noise = 0.2, overlay_audio_mask_noise = 0.0, overlay_ratio = 1.0) -> io.NodeOutput:
         fps = float(_VIDEO_FPS)
         audio_hz = float(_AUDIO_HZ)
         planner, segments_count, total_frame = _create_media_planner(groups, global_video, global_video_audio, global_audio, global_audio_locked, fit_locked_audio_length, 
