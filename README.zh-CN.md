@@ -8,8 +8,9 @@
 
 ## 注意事项
 
-- img_geiru_drop 参数
-  - 这个参数用于控制 AV Latent 的尾帧丢弃数量，默认值为0，数值为17的整数倍。
+- overlay_video_mask_noise 参数 ： 视频重叠帧的遮罩强度，默认为0.2，推荐[0.0, 0.45]。常用于修复长视频的画质劣化问题，值过大会导致连接处重影。
+
+- img_geiru_drop 参数 ： 用于控制 AV Latent 的尾帧丢弃数量，默认值为0，数值为17的整数倍。常用于修复长视频的音频不连续问题。
   - minimax h3 生成视频的尾部几帧：画质会劣化，音频会静音，在循环生成长视频时，可以丢弃这些帧，从而保证画质不劣化，音频能续接。
   - 若是视频时长较短且有固定的音频时（比如两分钟以内的MV），可以将此参数设置为0；其他时候建议设置为17。
 
@@ -81,6 +82,7 @@
   - 节点参数如下：
     - av_latent ： AV Latent 文件的路径。文件名后接[output]表示文件在输出目录中，后接[temp]表示文件在临时目录中，后接[input]表示文件在输入目录中，否则表示文件在输入目录中。
 
+
 - **BZ_H3AV_StreamDecodeAndSave**
   - 流式解码 AV Latent 到视频：分段解码后，再合并视频。
   - 节点参数如下：
@@ -148,7 +150,6 @@
     - ref_audio_[0-3] ： 引用音频列表，可选。
     - ref_image_size_mode ： 引用图像的尺寸模式：match、max。
 
-
 - **BZ_H3MediaGroupCombine**
   - 合并多个素材组，并返回素材组列表。
   - 节点参数如下：
@@ -191,6 +192,16 @@
   - 节点参数如下：
     - segment ： 素材段。
 
+- **BZ_H3MediaPlannerPartial**
+  - 从素材规划中指定部分素材段，用于素材规划的部分生成，或重新生成部分素材段。素材段的范围：[segment_start, segment_end-1]。
+  - 节点参数如下：
+    - av_latent_segment_prev ： 开始素材段的前一个素材段的 av latent ，可选。
+    - av_latent_segment_prev_high ： 开始素材段的前一个素材段的 av latent （高分辨率），可选。
+    - av_latent_segment_next ： 结束素材段的 av latent ，可选。
+    - av_latent_segment_next_high ： 结束素材段的 av latent （高分辨率），可选。
+    - segment_start ： 开始素材段的索引（索引值从0开始，所以第一段素材的索引为0）。
+    - segment_end ： 结束素材段的索引（正值从前向后计数，负值从后向前计数）。
+
 
 - **BZ_H3SegmentCondition**
   - 使用 MiniMaxH3 对素材段进行条件编码，输出： positive、latent、locked_audio_latent。
@@ -210,11 +221,12 @@
   - 使用 MiniMaxH3 对整个素材规划（包括所有素材段）进行采样，输出： av_latent、output_file_name、full_file_path。
   - 节点参数如下：
     - planner ： 素材规划。
-    - filename_prefix ： latent保存目录。
+    - filename_prefix ： 保存 latent 时的文件名前缀。
     - model：MiniMax H3 模型。
     - clip ： clip。
     - vae ： video vae。
     - audio_vae ： audio vae。
+    - planner_partial_cfg : 素材规划的部分选取配置，可选。若为空，则直接做 素材规划 的全量采样。
     - latent_upscale_cfg : 潜空间放大设置，可选。若为空，则不会启用放大流程。
     - sampler ： 采样器。
     - scheduler ： 调度器。

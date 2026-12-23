@@ -17,6 +17,8 @@ from .utils_media_group import (
     BZ_H3MediaGroup, 
     BZ_H3MediaSegmentData, 
     BZ_H3MediaPlannerData, 
+    BZ_H3MediaPlannerPartialCfg,
+    MediaPlannerPartialCfg,
     _SEGMENT_ELEMENT_KEYS, 
     _make_r2v_group, 
     _make_i2v_group, 
@@ -283,6 +285,43 @@ class BZ_H3GetSegmentInfo(io.ComfyNode):
         return io.NodeOutput(segment, index, frame_index, frame_count, actual_duration_sec, seed, prompt, video_width, video_height, 
                              img_overlay, img_geiru_drop, overlay_video_mask_noise, overlay_audio_mask_noise, overlay_ratio)
 
+class BZ_H3MediaPlannerPartial(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="BZ_H3MediaPlannerPartial",
+            search_aliases=["Media Planner Partial Cfg", "Media Planner Partial Config"],
+            display_name="BZ_H3MediaPlannerPartial",
+            category = "BZ_H3LongVideo/Media",
+            description="Create a partial media planner config." \
+            "Selects a subset of media segments from the media plan, for generating part of the media plan or regenerating some media segments." \
+            "The segment range is [segment_start, segment_end-1].",
+            inputs=[
+                io.Latent.Input("av_latent_segment_prev", optional=True, tooltip="The AV latent of the media segment preceding the start segment. Optional."),
+                io.Latent.Input("av_latent_segment_prev_high", optional=True, tooltip="The AV latent (high resolution) of the media segment preceding the start segment. Optional."),
+                io.Latent.Input("av_latent_segment_next", optional=True, tooltip="The AV latent of the segment at the end. Optional."),
+                io.Latent.Input("av_latent_segment_next_high", optional=True, tooltip="The AV latent (high resolution) of the segment at the end. Optional."),
+                io.Int.Input("segment_start", default=0, min=0, max=nodes.MAX_RESOLUTION, step = 1, tooltip="Index of the start segment (indexes start at 0, so the first segment has index 0)."),
+                io.Int.Input("segment_end", default=-1, min=-nodes.MAX_RESOLUTION, max=nodes.MAX_RESOLUTION, step = 1, tooltip="Index of the end segment (a positive value specifies the index counting forward from the beginning; a negative value specifies the index counting backward from the end)."),
+            ],
+            outputs=[
+                BZ_H3MediaPlannerPartialCfg.Output(display_name="planner partial config"),
+            ],
+        )
+
+    @classmethod
+    def execute(cls, av_latent_segment_prev = None, av_latent_segment_prev_high = None, av_latent_segment_next = None, av_latent_segment_next_high = None,
+                segment_start = 0, segment_end = -1) -> io.NodeOutput:
+        config = MediaPlannerPartialCfg(
+            av_latent_segment_prev=av_latent_segment_prev,
+            av_latent_segment_prev_high=av_latent_segment_prev_high,
+            av_latent_segment_next=av_latent_segment_next,
+            av_latent_segment_next_high=av_latent_segment_next_high,
+            segment_start=segment_start,
+            segment_end=segment_end,
+            )
+        return io.NodeOutput(config)
+
 
 NODE_CLASS_MAPPINGS = {
     "BZ_H3MediaGroupI2V": BZ_H3MediaGroupI2V,
@@ -292,6 +331,7 @@ NODE_CLASS_MAPPINGS = {
     "BZ_H3GetSegmentFromPlanner": BZ_H3GetSegmentFromPlanner,
     "BZ_H3GetSegmentElement": BZ_H3GetSegmentElement,
     "BZ_H3GetSegmentInfo": BZ_H3GetSegmentInfo,
+    "BZ_H3MediaPlannerPartial": BZ_H3MediaPlannerPartial,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -302,4 +342,5 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "BZ_H3GetSegmentFromPlanner": "BZ_H3GetSegmentFromPlanner",
     "BZ_H3GetSegmentElement": "BZ_H3GetSegmentElement",
     "BZ_H3GetSegmentInfo": "BZ_H3GetSegmentInfo",
+    "BZ_H3MediaPlannerPartial": "BZ_H3MediaPlannerPartial",
 }

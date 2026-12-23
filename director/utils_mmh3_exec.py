@@ -20,6 +20,7 @@ from .utils_media_group import (
     REF_AUDIO_KEY_PREFIX,
     REF_VIDEO_KEY_PREFIX,
     REF_VIDEO_AUDIO_KEY_PREFIX,
+    MediaPlannerPartialCfg,
     )
 from ..vendor.utils_h3_latent_upscaler import (
     UpscaleMode,
@@ -177,9 +178,10 @@ def _encode_segment_conditioning(
 def _sampler_segment(
     *,
     segment_data: dict[str, Any],
-    av_latent_segment_prev: dict[str, Any] | None,
     model, clip, vae, audio_vae,
     sampler_name="euler", scheduler="simple", cfg=1.0, steps=20,
+    av_latent_segment_prev: dict[str, Any] | None = None,
+    av_latent_segment_next: dict[str, Any] | None = None,
 ):
     if segment_data is None:
         raise ValueError("_sampler_segment: segment is none.")
@@ -196,7 +198,7 @@ def _sampler_segment(
     positive, latent_segment, locked_audio_latent, fit_locked_audio_length = _encode_segment_conditioning(segment_data=segment_data,
             clip=clip, vae=vae, audio_vae=audio_vae, is_override_settings=False, override_width=0, override_height=0, override_prompt="")
     negative = _zero_conditioning(positive)
-    av_latent_segment, _, _, _, _ = _AVLatentPinnedContext(latent_segment, av_latent_segment_prev, None, locked_audio_latent, fit_locked_audio_length,
+    av_latent_segment, _, _, _, _ = _AVLatentPinnedContext(latent_segment, av_latent_segment_prev, av_latent_segment_next, locked_audio_latent, fit_locked_audio_length,
                         img_overlay, img_geiru_drop, overlay_video_mask_noise, overlay_audio_mask_noise)
     _free_memory()
     outs = common_ksampler(model, seed, steps, cfg, sampler_name, scheduler, positive, negative, av_latent_segment)
@@ -208,9 +210,10 @@ def _sampler_segment_upscale(
     *,
     latent_upscale_cfg: LatentUpscaleCfg,
     segment_data: dict[str, Any],
-    av_latent_segment_low: dict[str, Any],
-    av_latent_segment_prev: dict[str, Any] | None,
     model, clip, vae, audio_vae,
+    av_latent_segment_low: dict[str, Any],
+    av_latent_segment_prev: dict[str, Any] | None = None,
+    av_latent_segment_next: dict[str, Any] | None = None,
 ):
     if latent_upscale_cfg is None:
         raise ValueError("_sampler_segment_upscale: latent_upscale_cfg is none.")
@@ -251,7 +254,7 @@ def _sampler_segment_upscale(
             override_width=video_width_up, override_height=video_height_up, override_prompt=prompt)
     negative = _zero_conditioning(positive)
     locked_audio_latent = a_latent_segment_curr if locked_audio_latent is None else locked_audio_latent
-    av_latent_segment, _, _, _, _ = _AVLatentPinnedContext(av_latent_segment_curr, av_latent_segment_prev, None, locked_audio_latent, fit_locked_audio_length,
+    av_latent_segment, _, _, _, _ = _AVLatentPinnedContext(av_latent_segment_curr, av_latent_segment_prev, av_latent_segment_next, locked_audio_latent, fit_locked_audio_length,
                         img_overlay, img_geiru_drop, overlay_video_mask_noise, overlay_audio_mask_noise)
     _free_memory()
     outs = common_ksampler(model_high, seed, steps, cfg, sampler_name, scheduler, positive, negative, av_latent_segment, denoise, False, start_step, end_step, False)
@@ -261,16 +264,10 @@ def _sampler_segment_upscale(
 
 def _sampler_planner(planner: dict[str, Any], filename_prefix: str, model, clip, vae, audio_vae,
                     sampler_name="euler", scheduler="simple", cfg=1.0, steps=20,
-                    latent_upscale_cfg: LatentUpscaleCfg | None = None, metadata: dict | None = None):
+                    latent_upscale_cfg: LatentUpscaleCfg | None = None,
+                    planner_partial_cfg: MediaPlannerPartialCfg | None = None, metadata: dict | None = None):
     if planner is None:
         raise ValueError("_planne_sampler: planner is none.")
-
-    filename_prefix = "video/H3LongVideo" if filename_prefix is None or filename_prefix.strip() == "" else filename_prefix.strip()
-    output_dir = os.path.abspath(folder_paths.get_output_directory())
-    full_output_folder, filename, counter, subfolder, filename_prefix = folder_paths.get_save_image_path(filename_prefix, output_dir)
-    out_latent_prefix = f"{filename_prefix}_{counter:05}/latent"
-    segment_latent_prefix = f"{filename_prefix}_{counter:05}/latent/latent"
-    segment_latent_high_prefix = f"{filename_prefix}_{counter:05}/latent/latent_high"
 
     # denoise = 1.0
     # seed = planner["seed"]
@@ -282,23 +279,65 @@ def _sampler_planner(planner: dict[str, Any], filename_prefix: str, model, clip,
     img_geiru_drop = planner["img_geiru_drop"]
     overlay_ratio = planner["overlay_ratio"]
     segment_groups = planner["segment_groups"]
+    segment_total_count = len(segment_groups)
+    if segment_total_count <= 0:
+        raise ValueError("_planne_sampler: planner is empty.")
+    
+    segment_start = 0
+    segment_end = segment_total_count
+    av_latent_segment_prev = None
+    av_latent_segment_prev_high = None
+    av_latent_segment_next = None
+    av_latent_segment_next_high = None
+    if planner_partial_cfg is not None:
+        segment_start = planner_partial_cfg["segment_start"]
+        segment_end = planner_partial_cfg["segment_end"]
+        segment_start = min(max(segment_start, 0), segment_total_count - 1)
+        segment_end = segment_end if segment_end >= 0 else segment_total_count + segment_end + 1
+        segment_end = min(max(segment_end, 0), segment_total_count)
+        if segment_end <= segment_start:
+            raise ValueError(f"_planne_sampler: segment_end = {segment_end}, but segment_start = {segment_start}.")
+        av_latent_segment_prev = planner_partial_cfg.get("av_latent_segment_prev", None)
+        av_latent_segment_prev_high = planner_partial_cfg.get("av_latent_segment_prev_high", None)
+        av_latent_segment_next = planner_partial_cfg.get("av_latent_segment_next", None)
+        av_latent_segment_next_high = planner_partial_cfg.get("av_latent_segment_next_high", None)
+        if av_latent_segment_prev is None:
+            av_latent_segment_prev_high = None
+        if av_latent_segment_next is None:
+            av_latent_segment_next_high = None
+        
+    print(f"_planne_sampler begin: segment_start = {segment_start} , segment_end = {segment_end}, segment_count = {segment_end - segment_start}.")
+
+    filename_prefix = "video/H3LongVideo/avlatent" if filename_prefix is None or filename_prefix.strip() == "" else filename_prefix.strip()
+    output_dir = os.path.abspath(folder_paths.get_output_directory())
+    full_output_folder, filename, counter, subfolder, filename_prefix = folder_paths.get_save_image_path(filename_prefix, output_dir)
+    out_latent_prefix = f"{filename_prefix}_{counter:05}"
+    segment_latent_prefix = f"{out_latent_prefix}/latent"
+    segment_latent_high_prefix = f"{out_latent_prefix}/latent_high"
 
     av_latent_out = None
-    av_latent_segment_prev = None
     av_latent_out_high = None
-    av_latent_segment_prev_high = None
-    for segment in segment_groups:
-        av_latent_segment_curr = _sampler_segment(segment_data=segment, av_latent_segment_prev=av_latent_segment_prev,
+    for i in range(segment_start, segment_end):
+        segment = segment_groups[i]
+        isLast = False if i < segment_end - 1 else True
+
+        next_latent = av_latent_segment_next if isLast else None
+        av_latent_segment_curr = _sampler_segment(segment_data=segment,
                          model=model, clip=clip, vae=vae, audio_vae=audio_vae,
-                         sampler_name=sampler_name, scheduler=scheduler, cfg=cfg, steps=steps)
+                         sampler_name=sampler_name, scheduler=scheduler, cfg=cfg, steps=steps,
+                         av_latent_segment_prev=av_latent_segment_prev,
+                         av_latent_segment_next=next_latent)
         av_latent_segment_prev = av_latent_segment_curr
         av_latent_out, _, _, _ = _AVLatentConcat(av_latent_out, av_latent_segment_curr, img_overlay, img_geiru_drop, overlay_ratio)
         _SaveAVLatent(av_latent_segment_curr, segment_latent_prefix, metadata)
 
         if latent_upscale_cfg:
+            next_latent_high = av_latent_segment_next_high if isLast else None
             av_latent_segment_curr_high = _sampler_segment_upscale(latent_upscale_cfg=latent_upscale_cfg, segment_data=segment,
-                            av_latent_segment_low=av_latent_segment_curr, av_latent_segment_prev=av_latent_segment_prev_high,
-                            model=model, clip=clip, vae=vae, audio_vae=audio_vae)
+                            model=model, clip=clip, vae=vae, audio_vae=audio_vae,
+                            av_latent_segment_low=av_latent_segment_curr,
+                            av_latent_segment_prev=av_latent_segment_prev_high,
+                            av_latent_segment_next=next_latent_high)
             av_latent_segment_prev_high = av_latent_segment_curr_high
             av_latent_out_high, _, _, _ = _AVLatentConcat(av_latent_out_high, av_latent_segment_curr_high, img_overlay, img_geiru_drop, overlay_ratio)
             _SaveAVLatent(av_latent_segment_curr_high, segment_latent_high_prefix, metadata)

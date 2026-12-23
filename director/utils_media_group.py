@@ -1,5 +1,5 @@
 import math
-from typing import Any
+from typing import TypedDict, Any
 import torch
 
 from comfy_api.latest import io
@@ -38,6 +38,16 @@ DEFAULT_H3_DURATION_SEC = 5.0
 BZ_H3MediaGroup = io.Custom("BZ_MINIMAX_H3_MEDIA_GROUP")
 BZ_H3MediaSegmentData = io.Custom("BZ_MINIMAX_H3_MEDIA_SEGMENT")
 BZ_H3MediaPlannerData = io.Custom("BZ_MINIMAX_H3_MEDIA_PLANNER")
+BZ_H3MediaPlannerPartialCfg = io.Custom("BZ_MINIMAX_H3_MEDIA_PLANNER_PARTIAL_CFG")
+
+class MediaPlannerPartialCfg(TypedDict):
+    av_latent_segment_prev: dict | None
+    av_latent_segment_prev_high: dict | None
+    av_latent_segment_next: dict | None
+    av_latent_segment_next_high: dict | None
+    segment_start: int
+    segment_end: int
+
 
 _SEGMENT_ELEMENT_KEYS = [
     "version",

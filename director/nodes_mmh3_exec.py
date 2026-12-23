@@ -7,6 +7,8 @@ from comfy.cli_args import args
 from .utils_media_group import (
     BZ_H3MediaSegmentData, 
     BZ_H3MediaPlannerData, 
+    BZ_H3MediaPlannerPartialCfg,
+    MediaPlannerPartialCfg,
     )
 from .utils_mmh3_exec import (
     _encode_segment_conditioning,
@@ -94,11 +96,12 @@ class BZ_H3PlannerSampler(io.ComfyNode):
             category = "BZ_H3LongVideo/MiniMaxH3",
             inputs=[
                 BZ_H3MediaPlannerData.Input("planner"),
-                io.String.Input("filename_prefix", default = "video/H3LongVideo"),
+                io.String.Input("filename_prefix", default = "video/H3LongVideo/avlatent"),
                 io.Model.Input("model"),
                 io.Clip.Input("clip"),
                 io.Vae.Input("vae", tooltip="Video VAE."),
                 io.Vae.Input("audio_vae", tooltip="Audio VAE."),
+                BZ_H3MediaPlannerPartialCfg.Input("planner_partial_cfg", display_name="planner partial config", optional=True, tooltip="Media planner partial config."),
                 BZ_H3LatentUpscaleCfg.Input("latent_upscale_cfg", display_name="h3 latent upscale cfg", optional=True, tooltip="Latent upscale config."),
                 io.Combo.Input("sampler", options=_ListSamplers, default=_ListSamplers[0], tooltip="Sampler to use."),
                 io.Combo.Input("scheduler", options=_ListSchedulers, default=_ListSchedulers[0], tooltip="Schedule to use."),
@@ -115,10 +118,12 @@ class BZ_H3PlannerSampler(io.ComfyNode):
 
     @classmethod
     def execute(cls, planner, filename_prefix, model, clip, vae, audio_vae,
-                sampler="euler", scheduler="simple", cfg=1.0, steps=20, latent_upscale_cfg=None) -> io.NodeOutput:
+                planner_partial_cfg: MediaPlannerPartialCfg | None = None, latent_upscale_cfg=None, 
+                sampler="euler", scheduler="simple", cfg=1.0, steps=20) -> io.NodeOutput:
         saved_metadata = _create_metadata(cls.hidden.prompt, cls.hidden.extra_pnginfo)
         av_latent_out, results, output_file_name, full_file_path = _sampler_planner(planner, filename_prefix, model, clip, vae, audio_vae,
-                                                                                   sampler, scheduler, cfg, steps, latent_upscale_cfg, saved_metadata)
+                                                                                   sampler, scheduler, cfg, steps, latent_upscale_cfg,
+                                                                                   planner_partial_cfg, saved_metadata)
         
         return io.NodeOutput(av_latent_out, output_file_name, full_file_path)
 
